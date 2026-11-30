@@ -17,6 +17,10 @@ final class ConfigSetManager {
 	) {}
 
 	public function create( string $label, string $requested_id = '' ): array {
+		return $this->with_lifecycle_lock( fn(): array => $this->create_locked( $label, $requested_id ) );
+	}
+
+	private function create_locked( string $label, string $requested_id ): array {
 		$label = sanitize_text_field( $label );
 		if ( '' === $label ) {
 			throw new InvalidArgumentException( 'A configuration set label is required.' );
@@ -28,23 +32,32 @@ final class ConfigSetManager {
 		if ( ! empty( $this->repository->find_by_type( EntityType::CONFIG_SET, $config_set ) ) ) {
 			throw new InvalidArgumentException( 'A configuration set with this identifier already exists.' );
 		}
-		$this->repository->save_working_entity(
+		$manifest_id = $this->repository->save_working_entity(
 			EntityType::CONFIG_SET,
 			$config_set,
 			array( 'schema_version' => '1.0', 'config_set_id' => $config_set, 'label' => $label, 'mode' => 'universal-gutenberg', 'fallback_policy' => 'strict', 'entities' => array() ),
 			$config_set
 		);
-		$this->repository->save_working_entity(
-			EntityType::SITE_CONTRACT,
-			'contract:site',
-			array( 'schema_version' => '1.0', 'entity_type' => 'site-contract', 'key' => 'site', 'label' => $label . ' site contract', 'content' => array(), 'seo' => array(), 'media' => array(), 'accessibility' => array(), 'security' => array(), 'lifecycle' => array() ),
-			$config_set
-		);
+		try {
+			$this->repository->save_working_entity(
+				EntityType::SITE_CONTRACT,
+				'contract:site',
+				array( 'schema_version' => '1.0', 'entity_type' => 'site-contract', 'key' => 'site', 'label' => $label . ' site contract', 'content' => array(), 'seo' => array(), 'media' => array(), 'accessibility' => array(), 'security' => array(), 'lifecycle' => array() ),
+				$config_set
+			);
+		} catch ( \Throwable $error ) {
+			wp_delete_post( $manifest_id, true );
+			throw $error;
+		}
 		$this->audit->record( 'config-set-created', 'success', array( 'config_set' => $config_set, 'label' => $label ) );
 		return $this->repository->describe_config_set( $config_set );
 	}
 
 	public function clone( string $source, string $label, string $requested_id = '' ): array {
+		return $this->with_lifecycle_lock( fn(): array => $this->clone_locked( $source, $label, $requested_id ) );
+	}
+
+	private function clone_locked( string $source, string $label, string $requested_id ): array {
 		$source_set = $this->repository->describe_config_set( $source );
 		$label      = sanitize_text_field( $label ?: $source_set['label'] . ' copy' );
 		$target     = sanitize_key( $requested_id );
@@ -90,12 +103,7 @@ final class ConfigSetManager {
 		if ( ! preg_match( '/^sha256:[a-f0-9]{64}$/', $expected_hash ) ) {
 			throw new InvalidArgumentException( 'A valid Config Set hash is required for deletion.' );
 		}
-		$lock = $this->acquire_lifecycle_lock();
-		try {
-			return $this->delete_locked( $config_set, $expected_hash );
-		} finally {
-			$this->release_lifecycle_lock( $lock );
-		}
+		return $this->with_lifecycle_lock( fn(): array => $this->delete_locked( $config_set, $expected_hash ) );
 	}
 
 	/** @return array{deleted:true,config_set:string,entity_count:int,config_hash:string} */
@@ -153,6 +161,15 @@ final class ConfigSetManager {
 		return $result;
 	}
 
+	private function with_lifecycle_lock( callable $operation ): array {
+		$lock = $this->acquire_lifecycle_lock();
+		try {
+			return $operation();
+		} finally {
+			$this->release_lifecycle_lock( $lock );
+		}
+	}
+
 	private function acquire_lifecycle_lock(): string {
 		$token   = wp_generate_uuid4();
 		$payload = array( 'token' => $token, 'expires' => time() + 30 );
@@ -187,6 +204,10 @@ final class ConfigSetManager {
 	}
 
 	public function apply_changes( string $config_set, array $changes ): array {
+		return $this->with_lifecycle_lock( fn(): array => $this->apply_changes_locked( $config_set, $changes ) );
+	}
+
+	private function apply_changes_locked( string $config_set, array $changes ): array {
 		if ( $config_set === (string) get_option( 'smartcloud_composer_active_config_set', '' ) ) {
 			throw new InvalidArgumentException( 'Active configuration is immutable. Clone it before editing.' );
 		}

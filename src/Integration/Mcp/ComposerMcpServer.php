@@ -100,6 +100,9 @@ final class ComposerMcpServer {
 			20
 		);
 		$names = array_merge( Abilities::names(), ExecutionAbilityAliases::canonical_names(), $this->providers->mcp_ability_names(), $this->localization->mcp_ability_names(), $external_names );
+		if ( defined( 'WPSUITE_MCP_RELAY' ) ) {
+			$names = array_merge( $names, \SmartCloud\AgentComposer\Integration\Abilities\SiteBuildConfigurationAbilities::names() );
+		}
 		$names = array_values( array_filter( array_unique( $names ), static fn( string $name ): bool => wp_has_ability( $name ) ) );
 		if ( empty( $names ) ) {
 			return;
@@ -121,6 +124,13 @@ final class ComposerMcpServer {
 		$this->create_server( $adapter, self::SERVER_ID, 'SmartCloud Agent Composer', $names, $resources );
 	}
 
+	public function transport_permission( mixed $request = null ): bool|\WP_Error {
+		if ( $request instanceof \WP_REST_Request && '' !== (string) $request->get_header( RelayAuthorization::HEADER ) ) {
+			return ( new RelayAuthorization( $this->access_guard ) )->adapter_permission( $request );
+		}
+		return $this->access_guard->transport_permission( $request );
+	}
+
 	private function create_server( object $adapter, string $id, string $label, array $names, array $resources ): void {
 		$rendered_preview_required = null === $this->config || 'required' === $this->config->get_rendered_preview_policy();
 		$publisher_routing = ' For publication handoff, a Publisher MUST use inspect-publishable-draft rather than inspect-content-item when the ordinary Composer-owned draft may belong to another principal. request-publish may then use both returned concurrency tokens, or only post_id to atomically validate and lock the current revision. For a published-content update proposal, submit-content-proposal first, then use request-proposal-approval with its proposal_id to show the exact rendered revision and human merge, change-request, or reject controls. Neither handoff transfers assignment or grants model publication.';
@@ -140,7 +150,7 @@ final class ComposerMcpServer {
 			$names,
 			$resources,
 			array(),
-			null !== $this->access_guard ? array( $this->access_guard, 'transport_permission' ) : null
+			null !== $this->access_guard ? array( $this, 'transport_permission' ) : null
 		);
 	}
 }

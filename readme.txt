@@ -4,7 +4,7 @@ Tags: agents, gutenberg, automation, workflow, abilities
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.5.16
+Stable tag: 1.5.17
 License: MIT
 License URI: https://mit-license.org/
 
@@ -61,6 +61,7 @@ The model never publishes agent-created content. An authorized human may approve
 3. Create or import an inactive Config Set, review its Site Contract and Blueprints, then validate and explicitly activate it.
 4. Install and activate the separate WordPress MCP Adapter if an MCP client will use Composer.
 5. For remote or multi-user MCP access, configure **MCP Access** with a Cognito User Pool, Hosted UI domain, public authorization-code plus PKCE App Client, exact client callback, external MCP resource URI, group-role mappings, client ceiling, and optional URI-bound Composer scopes. Keep protection Open until the OAuth round trip succeeds.
+   Site builder is a separate role for governed site changes. Grant it with a matching client ceiling and the composer.site.build scope when scope enforcement is enabled. It can use authorized read, draft and proposal operations but does not inherit Publisher approval or media publication authority. A Publisher/site-builder role and client-ceiling mismatch reduces access to Contributor.
 6. For the backward-compatible Open path only, create a dedicated WordPress user with the `smartcloud_agent` role and store its Application Password in the client secret store.
 
 Composer requires WordPress 6.9 or newer and PHP 8.1 or newer.
@@ -154,6 +155,10 @@ https://www.npmjs.com/package/@smart-cloud/agent-composer-core
 The distributed JavaScript and CSS are built from public `admin/src`, `blocks/src`, and `core` sources. PHP owns registration, authorization, persistence, audit, portability, and execution. The release assembler adds the shared Hub runtime, verifies the package, normalizes timestamps, and records SHA-256 checksums.
 
 == Changelog ==
+
+= 1.5.17 =
+* Add custom MCP roles, editable scope tags and the MCP Access documentation.
+* Reduce the work required to list editable content across post types and statuses.
 
 = 1.5.16 =
 * Review and adopt MCP OAuth settings recommended by a linked cloud deployment.

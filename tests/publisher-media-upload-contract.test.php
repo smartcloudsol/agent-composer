@@ -33,7 +33,7 @@ namespace SmartCloud\AgentComposer\Execution {
 		throw new RuntimeException('Publisher media contract sources must be readable.');
 	}
 	foreach (array(
-		"'publisher' !== \$actor->role()",
+		'! $actor->can_request_publication()',
 		"'cognito' !== \$actor->source()",
 		'Activation::CAP_PUBLISH_MEDIA',
 		'confirm_publication',

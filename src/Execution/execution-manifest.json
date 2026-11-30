@@ -1,7 +1,7 @@
 {
   "contract": "smartcloud-agent-composer-execution",
   "files": {
-    "Abilities.php": "sha256:16a6233bcd17447a6b8fddc91f28ddf6f31ff4a191f4361d32e968f7ccc5ea4b",
+    "Abilities.php": "sha256:07c22a27a365c342b0fca9383ac2837323b37a0ca21655fe63fbfc955510fe33",
     "Ability_Provider_Registry.php": "sha256:fd37d499af3bfb20355735f00b47208eb9b7b0f36e348439fb44b1df551d1354",
     "Admin_Managed_Document_Service.php": "sha256:a904b5a073b5bc85592abff1dd0c4965006c9f3e8fec86e5152b5422460bc4b9",
     "Audit_Logger.php": "sha256:401e07835b31f855d8674075801007c4da6a4c22b906e468270b7cf18478424f",
@@ -13,7 +13,7 @@
     "Content_Field_Materializer.php": "sha256:b06d7d8280d70d68ab5b37d23c599e53546a4815086cb2054e6974b967dd3860",
     "Content_Language_Validator.php": "sha256:f983e1f0eb9ecee37016a9aeaed84e9c7af74c76f4a5d557c2ac6779ef0ae63e",
     "Content_Proposal_Service.php": "sha256:1d9df86a8b7304485951cbdd95f7ac56553ee051b79917e97322a6976b7fe7a2",
-    "Draft_Service.php": "sha256:0f7c8999695a175711585ad625c259db8527a1225823d522f23e292fbda56929",
+    "Draft_Service.php": "sha256:5a368d30148a46f13eebb71fe4ae55e44461d98aa549c2f806158fb6c212c6a7",
     "Editorial_Field_Validator.php": "sha256:0cbd3dc6a7b47c067cc07bd8e5fec3871296947b38e89af6089e6e4b82009911",
     "Excerpt_Policy.php": "sha256:eb061a192291b68e9b25c14361ad880a8fd6e2d75cf65892137ebd1bf758f5d9",
     "Execution_Exception.php": "sha256:96a3b558f10f1b15239bcb44bdadba54c442065c74cb4e83144860f3c757b043",
@@ -24,7 +24,7 @@
     "Page_Validator.php": "sha256:9bc66dae934d02c7853bd11e9dc710e1b1294875b71f211894efaba86e830399",
     "Pattern_Assembler.php": "sha256:69549e38d225c9739f0a38f3ceb6a489a73abd17deacf5e64dd52d126c233900",
     "Pattern_Repository.php": "sha256:823a19e5a67380390a2ccf4d0bc3cb90a881fdd4f35f18cb97998622c67b2c10",
-    "Publisher_Media_Uploader.php": "sha256:0542f56cb8c00c2f5a38d800570ef5be4882abf94b5dfd56fe7690ea16e907e5",
+    "Publisher_Media_Uploader.php": "sha256:21f61faeaba196d9d8bca447c61f584fc1024688f584a866808c8a0b0e8ae8b9",
     "Query_Loop_Materializer.php": "sha256:9787a86add2626622c6f9d7daaedeec178a751ea3a4c298d3a31f68fd7ceb374",
     "Relation_Value_Validator.php": "sha256:b814b354032cff4c0d073e6150ef62eb48eb3e32585b1a9b2b2d2c7dbb3d3317",
     "Remote_Media_Ingestor.php": "sha256:5a8ba62fa5443aaa9e4f892a3b41dfb6998ce3eb36f53acf4ca4b80f6350b039",

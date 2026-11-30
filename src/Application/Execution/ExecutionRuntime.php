@@ -115,6 +115,10 @@ final class ExecutionRuntime {
 
 	public function hooks(): void {
 		$this->mcp_access->register_hooks();
+		if ( defined( 'WPSUITE_MCP_RELAY' ) ) {
+			add_action( 'rest_api_init', array( new \SmartCloud\AgentComposer\Integration\Mcp\RelayAuthorization( $this->mcp_access ), 'register' ) );
+			add_action( 'wp_abilities_api_init', array( new \SmartCloud\AgentComposer\Integration\Abilities\SiteBuildConfigurationAbilities( $this->mcp_access ), 'register' ), 30 );
+		}
 		$this->synced_patterns->register_frontend_rendering();
 		$this->admin_documents->register();
 		add_action( 'init', array( $this->structure_guard, 'register_admin' ), 5 );

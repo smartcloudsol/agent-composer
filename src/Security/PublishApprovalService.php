@@ -20,7 +20,7 @@ final class PublishApprovalService {
 	public function request( array $input ): array {
 		$post_id = absint( $input['post_id'] ?? 0 );
 		$actor = ActorIdentity::context();
-		if ( null === $actor || 'publisher' !== $actor->role() ) {
+		if ( null === $actor || ! $actor->can_request_publication() ) {
 			throw new Execution_Exception( 'publish_request_denied', 'Only a protected Publisher actor may request publication.' );
 		}
 		$post = $this->drafts->get_publishable_draft_for_publisher( $post_id );
@@ -249,7 +249,7 @@ final class PublishApprovalService {
 	private function assert_app_actor( array $row, string $message ): ActorContext {
 		$actor = ActorIdentity::context();
 		if ( null === $actor
-			|| 'publisher' !== $actor->role()
+			|| ! $actor->can_request_publication()
 			|| ! hash_equals( (string) $row['requester_principal'], $actor->principal_id() )
 			|| ! hash_equals( (string) $row['requester_client'], $actor->client_id() ) ) {
 			throw new Execution_Exception( 'publish_approver_mismatch', $message ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Raw WP_Error/MCP JSON diagnostic; PublishApprovalController::render_message() escapes its HTML sink.

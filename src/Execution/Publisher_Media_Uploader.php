@@ -26,7 +26,7 @@ final class Publisher_Media_Uploader {
 
 	public function upload( array $input ): array {
 		$actor = ActorIdentity::context();
-		if ( null === $actor || 'publisher' !== $actor->role() || 'cognito' !== $actor->source() ) {
+		if ( null === $actor || ! $actor->can_request_publication() || 'cognito' !== $actor->source() ) {
 			throw new Execution_Exception( 'publisher_media_upload_denied', 'Only a protected Publisher actor may publish a new Media Library asset.' );
 		}
 		if ( ! current_user_can( Activation::CAP_PUBLISH_MEDIA ) ) {

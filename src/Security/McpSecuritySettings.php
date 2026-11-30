@@ -4,8 +4,36 @@ namespace SmartCloud\AgentComposer\Security;
 
 final class McpSecuritySettings {
 	public const OPTION = 'smartcloud_composer_mcp_security';
-	public const ROLES  = array( 'reader', 'contributor', 'publisher' );
-	public const RESOURCE_SCOPE_NAMES = array( 'read', 'draft', 'propose', 'publish.request' );
+	public const ROLES  = array( 'reader', 'contributor', 'publisher', 'site-builder' );
+	public const RESOURCE_SCOPE_NAMES = array( 'read', 'draft', 'propose', 'publish.request', 'site.build' );
+	// Operation grants reuse the deployed OAuth scopes as an independent boundary.
+	public const PERMISSIONS = array(
+		'content.read' => 'read', 'content.draft' => 'draft', 'content.propose' => 'propose', 'content.publish' => 'publish.request',
+		'composer.config.read' => 'site.build', 'composer.config.write' => 'site.build',
+		'flow.read' => 'read', 'flow.write' => 'site.build', 'flow.execution.read' => 'site.build',
+		'ai-kit.knowledge.read' => 'site.build', 'ai-kit.knowledge.write' => 'site.build', 'ai-kit.knowledge.sync' => 'site.build',
+		'ai-kit.knowledge.test' => 'site.build',
+		'ai-kit.prompts.read' => 'site.build', 'ai-kit.prompts.write' => 'site.build',
+		'ai-kit.presentation.read' => 'site.build',
+		'static-publisher.read' => 'read', 'static-publisher.write' => 'site.build', 'static-publisher.publish' => 'site.build',
+		'gatey.read' => 'site.build', 'gatey.write' => 'site.build',
+		'commerce.read' => 'site.build',
+		'consent.read' => 'site.build', 'content-relations.read' => 'site.build',
+		'host.read' => 'site.build', 'host.restart' => 'site.build', 'plugins.install' => 'site.build', 'theme.install' => 'site.build',
+		'theme.export' => 'site.build', 'theme.candidate' => 'site.build',
+	);
+
+	public static function role_permissions( string $role, array $profiles = array() ): array {
+		if ( isset( $profiles[ $role ] ) ) { return $profiles[ $role ]['permissions']; }
+		if ( ! in_array( $role, self::ROLES, true ) ) { return array(); }
+		$grants = array( 'content.read', 'flow.read', 'static-publisher.read' );
+		if ( 'reader' !== $role ) { array_push( $grants, 'content.draft', 'content.propose' ); }
+		if ( 'publisher' === $role ) { array_push( $grants, 'content.publish', 'static-publisher.publish' ); }
+		if ( 'site-builder' === $role ) {
+			$grants = array_merge( $grants, array_keys( array_filter( self::PERMISSIONS, static fn( string $scope ): bool => 'site.build' === $scope ) ) );
+		}
+		return $grants;
+	}
 
 	public static function option_name(): string {
 		return function_exists( 'apply_filters' ) ? apply_filters( 'smartcloud_wpsuite_backend_profile_option_name', self::OPTION ) : self::OPTION;
@@ -96,11 +124,23 @@ final class McpSecuritySettings {
 	public function normalize( array $value ): array {
 		$identity = is_array( $value['identity_provider'] ?? null ) ? $value['identity_provider'] : array();
 		$manual   = is_array( $identity['manual'] ?? null ) ? $identity['manual'] : array();
+		$profiles = array();
+		foreach ( (array) ( $value['profiles'] ?? array() ) as $id => $profile ) {
+			if ( count( $profiles ) >= 32 ) { break; }
+			if ( ! preg_match( '/^custom-[a-z0-9][a-z0-9-]{0,63}$/D', (string) $id ) || ! is_array( $profile ) ) { continue; }
+			$label = $profile['label'] ?? null;
+			if ( ! is_string( $label ) || '' === trim( $label ) ) { continue; }
+			$profiles[ $id ] = array(
+				'label' => substr( sanitize_text_field( $label ), 0, 120 ),
+				'permissions' => array_values( array_intersect( array_keys( self::PERMISSIONS ), $this->string_list( $profile['permissions'] ?? array(), 32, 80 ) ) ),
+			);
+		}
+		$roles = array_merge( self::ROLES, array_keys( $profiles ) );
 		$groups   = array();
 		foreach ( (array) ( $value['group_roles'] ?? array() ) as $group => $role ) {
 			$group = trim( sanitize_text_field( (string) $group ) );
 			$role  = sanitize_key( (string) $role );
-			if ( '' !== $group && strlen( $group ) <= 128 && in_array( $role, self::ROLES, true ) ) {
+			if ( '' !== $group && strlen( $group ) <= 128 && in_array( $role, $roles, true ) ) {
 				$groups[ $group ] = $role;
 			}
 		}
@@ -109,7 +149,7 @@ final class McpSecuritySettings {
 			if ( ! is_array( $client ) ) { continue; }
 			$client_id = trim( sanitize_text_field( (string) ( $client['client_id'] ?? '' ) ) );
 			$role      = sanitize_key( (string) ( $client['role_ceiling'] ?? 'reader' ) );
-			if ( '' === $client_id || strlen( $client_id ) > 256 || ! in_array( $role, self::ROLES, true ) ) { continue; }
+			if ( '' === $client_id || strlen( $client_id ) > 256 || ! in_array( $role, $roles, true ) ) { continue; }
 			$clients[] = array(
 				'label'        => substr( sanitize_text_field( (string) ( $client['label'] ?? $client_id ) ), 0, 160 ),
 				'client_id'    => $client_id,
@@ -127,6 +167,7 @@ final class McpSecuritySettings {
 				),
 			),
 			'group_roles'          => $groups,
+			'profiles'             => $profiles,
 			'clients'              => $clients,
 			'oauth_resource_uri'   => $this->resource_uri( $value['oauth_resource_uri'] ?? '' ),
 			'enforce_scopes'       => true === ( $value['enforce_scopes'] ?? false ),
@@ -140,10 +181,17 @@ final class McpSecuritySettings {
 		$settings = null === $settings ? $this->get() : $this->normalize( $settings );
 		$resource = (string) ( $settings['oauth_resource_uri'] ?? '' );
 		if ( '' === $resource ) { return array(); }
-		return array_map(
-			static fn( string $scope ): string => $resource . '/' . $scope,
-			self::RESOURCE_SCOPE_NAMES
-		);
+		$scope_names = self::RESOURCE_SCOPE_NAMES;
+		$custom_build = false;
+		foreach ( $settings['group_roles'] as $role ) {
+			foreach ( $settings['profiles'][ $role ]['permissions'] ?? array() as $grant ) {
+				$custom_build = $custom_build || 'site.build' === self::PERMISSIONS[ $grant ];
+			}
+		}
+		if ( ! $custom_build && ! in_array( 'site-builder', $settings['group_roles'], true ) ) {
+			$scope_names = array_values( array_diff( $scope_names, array( 'site.build' ) ) );
+		}
+		return array_map( static fn( string $scope ): string => $resource . '/' . $scope, $scope_names );
 	}
 
 	private function region( mixed $value ): string {

@@ -806,6 +806,7 @@ final class Abilities {
 			function (): array {
 				$providers  = $this->providers->public_manifests();
 				$localization_providers = $this->localization->public_manifests();
+				$actor = $this->access_guard?->current_actor();
 				$policy     = $this->config->get_design_policy();
 				$extensions = $this->config->get_block_extensions();
 				$core       = (array) ( $extensions['allowed_core_blocks'] ?? array() );
@@ -895,6 +896,12 @@ final class Abilities {
 						'adapter_available' => class_exists( '\\WP\\MCP\\Core\\McpAdapter' ),
 						'server_id'         => ComposerMcpServer::SERVER_ID,
 						'endpoint'          => ComposerMcpServer::HTTP_ENDPOINT,
+						'access'            => null === $actor ? null : array(
+							'role'             => $actor->role(),
+							'scopes'           => $actor->scopes(),
+							'operation_grants' => $actor->operation_grants(),
+							'tool_discovery'   => 'tools/list contains the tools for this connection. Provider manifests describe registered abilities.',
+						),
 						'rendered_preview'  => array(
 							'available'      => true,
 							'ability'        => self::PREFIX . 'get-rendered-preview',

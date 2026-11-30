@@ -13,7 +13,8 @@ final class ActorContext {
 		private readonly array $scopes,
 		private readonly string $role,
 		private readonly string $mode,
-		private readonly string $source
+		private readonly string $source,
+		private readonly ?array $operation_grants = null
 	) {}
 
 	public function principal_id(): string { return $this->principal_id; }
@@ -26,6 +27,13 @@ final class ActorContext {
 	public function role(): string { return $this->role; }
 	public function mode(): string { return $this->mode; }
 	public function source(): string { return $this->source; }
+	public function operation_grants(): ?array { return $this->operation_grants; }
+	public function allows_operation( string $permission ): ?bool {
+		return null === $this->operation_grants ? null : in_array( $permission, $this->operation_grants, true );
+	}
+	public function can_request_publication(): bool {
+		return $this->allows_operation( 'content.publish' ) ?? ( 'publisher' === $this->role );
+	}
 
 	public function audit_context(): array {
 		return array(
@@ -38,6 +46,7 @@ final class ActorContext {
 			'effective_role' => $this->role,
 			'security_mode'  => $this->mode,
 			'identity_source' => $this->source,
+			'operation_grants' => $this->operation_grants,
 		);
 	}
 
@@ -51,6 +60,7 @@ final class ActorContext {
 			'effective_role'=> $this->role,
 			'security_mode' => $this->mode,
 			'identity_source' => $this->source,
+			'operation_grants' => $this->operation_grants,
 		);
 	}
 }

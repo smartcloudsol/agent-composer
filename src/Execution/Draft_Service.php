@@ -821,15 +821,23 @@ final class Draft_Service {
 		$orderby    = $this->sanitize_list_orderby( $input['orderby'] ?? 'modified' );
 		$order      = 'ASC' === strtoupper( (string) ( $input['order'] ?? 'DESC' ) ) ? 'ASC' : 'DESC';
 		$search     = sanitize_text_field( (string) ( $input['search'] ?? '' ) );
+		$allowed_types = $this->targets->registered_allowed_post_types();
+		$discoverable_types = array();
+		foreach ( $allowed_types as $allowed_type ) {
+			$discoverable_types[ $allowed_type ] = $this->config->get_content_access( $allowed_type )['discover'];
+		}
 
 		$query_args = array(
-			'post_type'              => '' !== $post_type ? $post_type : $this->targets->registered_allowed_post_types(),
+			'post_type'              => '' !== $post_type ? $post_type : $allowed_types,
 			'post_status'            => 'any' === $status ? array( 'draft', 'pending', 'future', 'private', 'publish' ) : $status,
 			'posts_per_page'         => 200,
 			'orderby'                => $orderby,
 			'order'                  => $order,
 			'ignore_sticky_posts'    => true,
 			'fields'                 => 'all',
+			// Each page of candidates already contains committed rows. Avoid a stale cached query
+			// and avoid invalidating all of WordPress's post caches once per candidate.
+			'cache_results'          => false,
 			'update_post_meta_cache' => true,
 			'update_post_term_cache' => false,
 			// phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.SuppressFilters_suppress_filters -- Enumerate authorized content across languages independently of ambient filters.
@@ -839,20 +847,23 @@ final class Draft_Service {
 		$items            = array();
 		$visible_total    = 0;
 		$candidate_offset = 0;
+		$requires_item_filter = '' !== $page_type || 'any' !== $assignment;
 		do {
 			$query_args['offset'] = $candidate_offset;
 			$query = new \WP_Query( $query_args );
-			foreach ( $query->posts as $candidate ) {
-				$post = $candidate instanceof \WP_Post ? $this->fresh_post( $candidate->ID ) : null;
-				if ( ! $post instanceof \WP_Post || ! $this->can_list_post( $post ) || ! $this->matches_search_filter( $post, $search ) ) {
+			foreach ( $query->posts as $post ) {
+				if ( ! $post instanceof \WP_Post || ! $this->can_list_post( $post, $discoverable_types ) || ! $this->matches_search_filter( $post, $search ) ) {
 					continue;
 				}
-				$item = $this->summarize_list_item( $post, $page_type );
-				if ( ! $this->matches_page_type_filter( $item, $page_type ) || ! $this->matches_assignment_filter( $item, $assignment ) ) {
-					continue;
+				$item = null;
+				if ( $requires_item_filter ) {
+					$item = $this->summarize_list_item( $post, $page_type );
+					if ( ! $this->matches_page_type_filter( $item, $page_type ) || ! $this->matches_assignment_filter( $item, $assignment ) ) {
+						continue;
+					}
 				}
 				if ( $visible_total >= $offset && count( $items ) < $limit ) {
-					$items[] = $item;
+					$items[] = $item ?? $this->summarize_list_item( $post );
 				}
 				++$visible_total;
 			}
@@ -898,7 +909,7 @@ final class Draft_Service {
 		}
 		if ( ! current_user_can( 'read_post', $post_id ) ) {
 			$actor = ActorIdentity::context();
-			if ( $composer_owned && null !== $actor && 'publisher' === $actor->role() ) {
+			if ( $composer_owned && null !== $actor && $actor->can_request_publication() ) {
 				throw new Execution_Exception( 'publisher_handoff_tool_required', 'This Composer draft is assigned to another principal. For a publication review, call inspect-publishable-draft instead of inspect-content-item; it is the Publisher-only read boundary and does not transfer assignment.' );
 			}
 			throw new Execution_Exception( 'content_read_forbidden', 'The current user cannot read this content through Composer.' );
@@ -1076,7 +1087,7 @@ final class Draft_Service {
 	/** Return a read-only cross-principal draft for the protected Publisher path. */
 	public function get_publishable_draft_for_publisher( int $post_id ): \WP_Post {
 		$actor = ActorIdentity::context();
-		if ( null === $actor || 'publisher' !== $actor->role() ) {
+		if ( null === $actor || ! $actor->can_request_publication() ) {
 			throw new Execution_Exception( 'publish_request_denied', 'Only a protected Publisher actor may inspect another principal\'s draft for publication.' );
 		}
 		$post = $this->get_publishable_composer_draft( $post_id );
@@ -1247,7 +1258,7 @@ final class Draft_Service {
 		}
 
 		return array(
-			'post_id'                  => $post->ID,
+			'post_id'                  => (int) $post->ID,
 			'title'                    => get_the_title( $post ),
 			'slug'                     => $this->governed_slug( $post ),
 			'status'                   => $post->post_status,
@@ -1277,14 +1288,17 @@ final class Draft_Service {
 		);
 	}
 
-	private function can_list_post( \WP_Post $post ): bool {
-		if ( ! in_array( $post->post_type, $this->targets->registered_allowed_post_types(), true ) ) {
+	private function can_list_post( \WP_Post $post, ?array $discoverable_types = null ): bool {
+		$allowed = null === $discoverable_types
+			? in_array( $post->post_type, $this->targets->registered_allowed_post_types(), true )
+			: isset( $discoverable_types[ $post->post_type ] );
+		if ( ! $allowed ) {
 			return false;
 		}
 		$composer_owned = 'draft' === $post->post_status && '1' === (string) get_post_meta( $post->ID, self::OWNED_META, true );
 		if ( ! $composer_owned ) {
-			return $this->config->get_content_access( $post->post_type )['discover']
-				&& current_user_can( 'read_post', $post->ID );
+			$discoverable = $discoverable_types[ $post->post_type ] ?? $this->config->get_content_access( $post->post_type )['discover'];
+			return $discoverable && current_user_can( 'read_post', $post->ID );
 		}
 		if ( 'draft' !== $post->post_status ) {
 			return false;

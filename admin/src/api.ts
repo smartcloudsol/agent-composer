@@ -41,8 +41,9 @@ export interface McpSecurityStatus {
 
 export interface McpSecuritySettings {
   identity_provider: { provider: "amazon-cognito"; prefer_manual: boolean; manual: { region: string; user_pool_id: string } };
-  group_roles: Record<string, "reader" | "contributor" | "publisher">;
-  clients: Array<{ label: string; client_id: string; role_ceiling: "reader" | "contributor" | "publisher"; scopes: string[] }>;
+  group_roles: Record<string, string>;
+  profiles?: Record<string, { label: string; permissions: string[] }>;
+  clients: Array<{ label: string; client_id: string; role_ceiling: string; scopes: string[] }>;
   oauth_resource_uri: string;
   enforce_scopes: boolean;
   restrict_cross_author_proposals?: boolean;
@@ -53,7 +54,7 @@ export interface McpSecuritySettings {
 export interface McpAccessConfiguration {
   settings: McpSecuritySettings;
   status: McpSecurityStatus;
-  invariants: { direct_agent_publish: false; human_confirmation_required: true; can_manage_proposal_restriction?: boolean; supported_roles: string[]; supported_scopes: string[] };
+  invariants: { direct_agent_publish: false; human_confirmation_required: true; can_manage_proposal_restriction?: boolean; supported_roles: string[]; supported_scopes: string[]; operation_permissions?: Record<string, string>; role_templates?: Record<string, string[]> };
 }
 
 export interface ConfigEntity {

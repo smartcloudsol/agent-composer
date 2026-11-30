@@ -221,7 +221,7 @@ final class ProposalApprovalService {
 
 	private function publisher(): ActorContext {
 		$actor = ActorIdentity::context();
-		if ( null === $actor || 'publisher' !== $actor->role() ) {
+		if ( null === $actor || ! $actor->can_request_publication() ) {
 			throw new Execution_Exception( 'proposal_approval_denied', 'Only a protected Publisher actor may request this approval.' );
 		}
 		return $actor;

@@ -124,6 +124,10 @@ namespace {
 	discovery_assert($bound_scopes === $bound_resource['scopes_supported'], 'Protected-resource metadata must advertise exact resource-bound scopes when enforcement is enabled.');
 	discovery_assert($bound_scopes === $bound_controller->authorization_server_metadata()['scopes_supported'], 'Authorization-server metadata must advertise the same resource-bound scopes.');
 
+	$options[\SmartCloud\AgentComposer\Security\McpSecuritySettings::OPTION]['group_roles'] = array( 'admin' => 'site-builder' );
+	$builder_scopes = array_merge( $bound_scopes, array( 'https://tunnel-service.example.test/v1/mcp/tunnel_example/site.build' ) );
+	discovery_assert($builder_scopes === $bound_controller->protected_resource_metadata()['scopes_supported'], 'Only sites with a Site Builder mapping advertise the site.build scope.');
+
 	$response = new WP_REST_Response(401);
 	$controller->add_authentication_challenge($response, null, new WP_REST_Request());
 	discovery_assert(str_contains($response->headers['WWW-Authenticate'] ?? '', 'oauth-protected-resource'), 'A protected MCP 401 response must advertise its resource metadata.');

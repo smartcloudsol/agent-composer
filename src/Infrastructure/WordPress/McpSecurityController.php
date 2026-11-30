@@ -43,11 +43,23 @@ final class McpSecurityController {
 	public function save( WP_REST_Request $request ): WP_REST_Response {
 		$value = $request->get_json_params();
 		$value = is_array( $value ) ? $value : array();
-		$restriction = $this->settings->get()['restrict_cross_author_proposals'];
+		$current = $this->settings->get();
+		$restriction = $current['restrict_cross_author_proposals'];
+		if ( ! array_key_exists( 'profiles', $value ) ) { $value['profiles'] = $current['profiles']; }
 		if ( ! array_key_exists( 'restrict_cross_author_proposals', $value ) ) {
 			$value['restrict_cross_author_proposals'] = $restriction;
 		}
 		$normalized = $this->settings->normalize( $value );
+		$referenced_roles = array_values( (array) ( $value['group_roles'] ?? array() ) );
+		foreach ( (array) ( $value['clients'] ?? array() ) as $client ) {
+			if ( is_array( $client ) ) { $referenced_roles[] = $client['role_ceiling'] ?? ''; }
+		}
+		foreach ( $referenced_roles as $role ) {
+			if ( is_string( $role ) && str_starts_with( $role, 'custom-' ) && ! isset( $normalized['profiles'][ $role ] ) ) {
+				return new WP_REST_Response( array( 'code' => 'smartcloud_composer_custom_role_missing',
+					'message' => 'A referenced custom role must exist and have a name.' ), 400 );
+			}
+		}
 		if ( $restriction !== $normalized['restrict_cross_author_proposals'] && ! current_user_can( 'manage_options' ) ) {
 			return new WP_REST_Response(
 				array( 'code' => 'smartcloud_composer_proposal_policy_forbidden', 'message' => 'Only a WordPress site administrator can change the proposal ownership restriction.' ),
@@ -100,7 +112,9 @@ final class McpSecurityController {
 				'human_confirmation_required'=> true,
 				'can_manage_proposal_restriction' => current_user_can( 'manage_options' ),
 				'supported_roles'            => McpSecuritySettings::ROLES,
-				'supported_scopes'           => array( 'composer.read', 'composer.draft', 'composer.propose', 'composer.publish.request' ),
+				'supported_scopes'           => array_map( static fn( string $scope ): string => 'composer.' . $scope, McpSecuritySettings::RESOURCE_SCOPE_NAMES ),
+				'operation_permissions'     => McpSecuritySettings::PERMISSIONS,
+				'role_templates'             => array_combine( McpSecuritySettings::ROLES, array_map( array( McpSecuritySettings::class, 'role_permissions' ), McpSecuritySettings::ROLES ) ),
 			),
 		);
 	}

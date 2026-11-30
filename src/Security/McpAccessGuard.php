@@ -12,16 +12,18 @@ final class McpAccessGuard {
 	public const MODE_OPEN = 'OPEN';
 	public const MODE_PROTECTED = 'PROTECTED';
 	public const MODE_REQUIRED = 'PROTECTED_REQUIRED';
-	private const ROLE_LEVEL = array( 'reader' => 1, 'contributor' => 2, 'publisher' => 3 );
+	private const ROLE_LEVEL = array( 'reader' => 1, 'contributor' => 2, 'publisher' => 3, 'site-builder' => 4 );
 	private const CAPABILITY_SCOPE = array(
 		'read'            => 'composer.read',
 		'draft'           => 'composer.draft',
 		'propose'         => 'composer.propose',
 		'request_publish' => 'composer.publish.request',
 		'publish_media'   => 'composer.publish.request',
+		'site_build'      => 'composer.site.build',
 	);
 
 	private ?ActorContext $actor = null;
+	private bool $relay_authorized = false;
 	private bool $capability_filter_registered = false;
 	private bool $transport_denial_audited = false;
 	private bool $transport_success_audited = false;
@@ -58,6 +60,7 @@ final class McpAccessGuard {
 	}
 
 	public function transport_permission( mixed $request = null ): bool|\WP_Error {
+		$this->relay_authorized = false;
 		$actor = $this->authenticate( $request );
 		if ( is_wp_error( $actor ) ) {
 			$context = array(
@@ -103,6 +106,60 @@ final class McpAccessGuard {
 		$this->authentication_diagnostics = $this->bearer_diagnostics( $match[1] );
 		$claims = $this->tokens->validate( $match[1], $identity, (string) $settings['oauth_resource_uri'] );
 		if ( is_wp_error( $claims ) ) { return $claims; }
+		return $this->actor_from_claims( $claims, $settings, $mode, $request );
+	}
+
+	/** The caller must verify the relay signature before passing these claims. */
+	public function authorize_relay_claims( array $claims, string $audience ): ActorContext|\WP_Error {
+		$mode = $this->mode();
+		$settings = $this->settings->get();
+		$identity = $this->settings->identity_configuration();
+		$now = time();
+		if ( self::MODE_OPEN === $mode || 'none' === $identity['source'] || empty( $settings['group_roles'] ) || empty( $settings['clients'] ) ) { return $this->error( 'security_configuration_incomplete', 'Relay access requires protected identity, group and client configuration.', 503 ); }
+		if ( isset( $claims['wpsuite_cimd_client_id'] ) && ! $settings['enforce_scopes'] ) {
+			return $this->error( 'security_configuration_incomplete', 'Dynamic MCP clients require Composer scope enforcement.', 503 );
+		}
+		if ( '' === $audience || ! is_string( $claims['aud'] ?? null ) || ! hash_equals( $audience, $claims['aud'] ) || ! is_string( $claims['iss'] ?? null ) || ! hash_equals( $identity['issuer'], $claims['iss'] ) || 'access' !== ( $claims['token_use'] ?? null ) || ! is_string( $claims['sub'] ?? null ) || '' === $claims['sub'] || ! is_string( $claims['client_id'] ?? null ) || '' === $claims['client_id'] || ! is_int( $claims['exp'] ?? null ) || $claims['exp'] <= $now || ! is_int( $claims['iat'] ?? null ) || $claims['iat'] > $now || ( isset( $claims['nbf'] ) && ( ! is_int( $claims['nbf'] ) || $claims['nbf'] > $now ) ) ) { return $this->error( 'relay_claims_invalid', 'Relay access claims are invalid.', 401 ); }
+		$known = false;
+		foreach ( $settings['clients'] as $client ) { if ( hash_equals( (string) $client['client_id'], $claims['client_id'] ) ) { $known = true; break; } }
+		if ( ! $known ) { return $this->error( 'oauth_client_not_allowed', 'This OAuth client is not allowed to use Agent Composer.', 403 ); }
+		return $this->actor_from_claims( $claims, $settings, $mode, null, $audience );
+	}
+
+	public function relay_transport_permission( array $claims, string $audience ): bool|\WP_Error {
+		$actor = $this->authorize_relay_claims( $claims, $audience );
+		$this->relay_authorized = ! is_wp_error( $actor );
+		if ( is_wp_error( $actor ) ) { $this->audit_transport_denial( $actor, array( 'mode' => $this->mode(), 'bearer_present' => false ) ); return $actor; }
+		$this->set_actor( $actor );
+		$this->audit_transport_success( null );
+		return true;
+	}
+
+	public function relay_site_build_permission( array $claims, string $audience ): bool|\WP_Error {
+		$authorized = $this->relay_transport_permission( $claims, $audience );
+		if ( is_wp_error( $authorized ) ) { return $authorized; }
+		return $this->actor_allows( $this->actor, 'site_build' ) ? true : $this->error( 'tool_not_authorized', 'The current Composer actor is not authorized for site building.', 403 );
+	}
+
+	public function relay_read_permission( array $claims, string $audience ): bool|\WP_Error {
+		$authorized = $this->relay_transport_permission( $claims, $audience );
+		if ( is_wp_error( $authorized ) ) {
+			return $authorized;
+		}
+		$allowed = $this->actor?->allows_operation( 'flow.read' ) ?? $this->actor_allows( $this->actor, 'read' );
+		return $allowed ? true : $this->error( 'tool_not_authorized', 'The current Composer actor cannot read this site.', 403 );
+	}
+
+	public function relay_operations(): array {
+		if ( null !== $this->actor?->operation_grants() ) { return $this->actor->operation_grants(); }
+		return array_values( array_filter(
+			array( 'flow.read', 'flow.write', 'flow.execution.read', 'ai-kit.knowledge.read', 'ai-kit.knowledge.write', 'ai-kit.prompts.read',
+				'ai-kit.prompts.write', 'host.read', 'host.restart', 'plugins.install', 'theme.install', 'theme.export', 'theme.candidate' ),
+			fn( string $permission ): bool => $this->actor_allows( $this->actor, 'flow.read' === $permission ? 'read' : 'site_build' )
+		) );
+	}
+
+	private function actor_from_claims( array $claims, array $settings, string $mode, mixed $request, ?string $relay_audience = null ): ActorContext|\WP_Error {
 		$raw_scopes = preg_split( '/\s+/', trim( (string) ( $claims['scope'] ?? '' ) ) ) ?: array();
 		$groups = $this->groups_from_claims( $claims, $raw_scopes );
 		$this->authentication_diagnostics = array_merge(
@@ -110,11 +167,15 @@ final class McpAccessGuard {
 			$this->diagnostics_from_claims( $claims, $raw_scopes, $groups )
 		);
 		$group_role = '';
+		$mapped_roles = array();
 		foreach ( $groups as $group ) {
 			$role = (string) ( $settings['group_roles'][ $group ] ?? '' );
+			$mapped_roles[] = $role;
 			if ( $this->role_level( $role ) > $this->role_level( $group_role ) ) { $group_role = $role; }
 		}
-		if ( '' === $group_role ) {
+		$profiles = $settings['profiles'] ?? array();
+		$custom_groups = array_intersect( $mapped_roles, array_keys( $profiles ) );
+		if ( '' === $group_role && empty( $custom_groups ) ) {
 			return $this->error( 'role_mapping_missing', 'The authenticated principal has no Composer role mapping.', 403 );
 		}
 		$client_id = (string) $claims['client_id'];
@@ -126,10 +187,26 @@ final class McpAccessGuard {
 			return $this->error( 'oauth_client_not_allowed', 'This OAuth client is not allowed to use Agent Composer.', 403 );
 		}
 		$client_role = is_array( $client ) ? (string) $client['role_ceiling'] : $group_role;
-		$role = $this->role_level( $group_role ) <= $this->role_level( $client_role ) ? $group_role : $client_role;
-		$token_scopes = $this->canonical_scopes( $raw_scopes, (string) $settings['oauth_resource_uri'] );
+		$role = $this->ceiling_role( $group_role, $client_role );
+		if ( 'publisher' === $client_role && in_array( 'publisher', $mapped_roles, true ) ) {
+			$role = 'publisher';
+		}
+		$token_scopes = $this->canonical_scopes( $raw_scopes, $relay_audience ?? (string) $settings['oauth_resource_uri'] );
 		$configured_scopes = $this->canonical_scopes( is_array( $client ) ? (array) ( $client['scopes'] ?? array() ) : array(), '' );
 		$scopes = empty( $configured_scopes ) ? $token_scopes : array_values( array_intersect( $token_scopes, $configured_scopes ) );
+		$grants = null;
+		if ( $custom_groups || isset( $profiles[ $client_role ] ) ) {
+			$group_grants = array();
+			foreach ( $mapped_roles as $mapped ) {
+				$group_grants = array_merge( $group_grants, McpSecuritySettings::role_permissions( $mapped, $profiles ) );
+			}
+			$client_grants = is_array( $client ) ? McpSecuritySettings::role_permissions( $client_role, $profiles ) : $group_grants;
+			$grants = array_values( array_filter(
+				array_unique( array_intersect( $group_grants, $client_grants ) ),
+				static fn( string $permission ): bool => in_array( 'composer.' . McpSecuritySettings::PERMISSIONS[ $permission ], $scopes, true )
+			) );
+			$role = 'reader';
+		}
 		$issuer = (string) $claims['iss'];
 		$subject = (string) $claims['sub'];
 		$actor = new ActorContext(
@@ -142,8 +219,10 @@ final class McpAccessGuard {
 			$scopes,
 			$role,
 			$mode,
-			'cognito'
+			'cognito',
+			$grants
 		);
+		if ( null !== $grants ) { return $actor; }
 		$effective_role = apply_filters( 'smartcloud_agent_composer_mcp_effective_role', $role, $actor );
 		if ( is_string( $effective_role ) && array_key_exists( $effective_role, self::ROLE_LEVEL ) && $effective_role !== $role ) {
 			$actor = new ActorContext(
@@ -167,7 +246,10 @@ final class McpAccessGuard {
 			do_action( 'smartcloud_agent_composer_mcp_access_denied', $error, $this->actor );
 			return $error;
 		}
-		if ( ! $this->actor_allows( $this->actor, $capability ) ) {
+		$allowed = null !== $this->actor?->operation_grants()
+			? $this->actor->allows_operation( $this->operation_for_ability( $ability_name, $capability ) )
+			: $this->actor_allows( $this->actor, $capability );
+		if ( ( self::is_relay_configuration_ability( $ability_name ) && ! $this->relay_authorized ) || ! $allowed ) {
 			$error = $this->error( 'tool_not_authorized', 'The current Composer actor is not authorized for this ability.', 403 );
 			do_action( 'smartcloud_agent_composer_mcp_access_denied', $error, $this->actor );
 			return $error;
@@ -242,15 +324,53 @@ final class McpAccessGuard {
 
 	public function current_actor(): ?ActorContext { return $this->actor; }
 
+	private static function is_relay_configuration_ability( string $name ): bool {
+		return str_starts_with( str_replace( '/', '-', $name ), 'smartcloud-agent-composer-config-' );
+	}
+
+	private function operation_for_ability( string $name, string $capability ): string {
+		$name = strtolower( str_replace( array( '/', '_' ), '-', $name ) );
+		if ( self::is_relay_configuration_ability( $name ) ) {
+			return preg_match( '/-config-(?:list|inspect(?:-entity)?|diff|validate)$/D', $name ) ? 'composer.config.read' : 'composer.config.write';
+		}
+		$permission = array(
+			'smartcloud-commerce-get-entitlement-configuration' => 'commerce.read',
+			'smartcloud-commerce-list-stripe-catalog' => 'commerce.read',
+			'smartcloud-commerce-get-subscription-families' => 'commerce.read',
+			'smartcloud-static-publisher-verify-publication' => 'static-publisher.read',
+			'smartcloud-static-publisher-read-pro-configuration' => 'static-publisher.read',
+			'smartcloud-static-publisher-get-config' => 'static-publisher.read',
+			'smartcloud-static-publisher-update-config' => 'static-publisher.write',
+			'smartcloud-static-publisher-save-pro-configuration' => 'static-publisher.write',
+			'smartcloud-static-publisher-list-targets' => 'static-publisher.read',
+			'smartcloud-static-publisher-list-content-sync-rules' => 'static-publisher.read',
+			'smartcloud-static-publisher-get-job-status' => 'static-publisher.read',
+			'smartcloud-static-publisher-schedule-job' => 'static-publisher.publish',
+		)[ $name ] ?? apply_filters( 'smartcloud_agent_composer_mcp_operation_permission', '', $name );
+		return is_string( $permission ) && isset( McpSecuritySettings::PERMISSIONS[ $permission ] ) ? $permission : $this->content_permission( $capability );
+	}
+
+	private function content_permission( string $capability ): string {
+		return array( 'read' => 'content.read', 'draft' => 'content.draft', 'propose' => 'content.propose',
+			'request_publish' => 'content.publish', 'publish_media' => 'content.publish' )[ $capability ] ?? '';
+	}
+
 	public function capability_for_name( string $name ): string {
 		$name = strtolower( str_replace( '_', '-', $name ) );
+		if ( in_array( str_replace( '/', '-', $name ), array( 'smartcloud-commerce-get-entitlement-configuration',
+			'smartcloud-commerce-list-stripe-catalog', 'smartcloud-commerce-get-subscription-families' ), true ) ) {
+			return 'site_build';
+		}
+		if ( self::is_relay_configuration_ability( $name ) ) {
+			return 'site_build';
+		}
 		if ( ! str_starts_with( $name, Abilities::PREFIX ) ) {
 			$external = apply_filters( 'smartcloud_agent_composer_mcp_external_ability_capability', null, $name );
-			if ( in_array( $external, array( 'read', 'draft', 'propose', 'request_publish', 'publish_media' ), true ) ) {
+			if ( in_array( $external, array( 'read', 'draft', 'propose', 'request_publish', 'publish_media', 'site_build' ), true ) ) {
 				return $external;
 			}
 		}
-		if ( in_array( $name, array( 'smartcloud-static-publisher/list-targets', 'smartcloud-static-publisher/list-content-sync-rules', 'smartcloud-static-publisher/get-job-status' ), true ) ) { return 'read'; }
+		if ( in_array( str_replace( '/', '-', $name ), array( 'smartcloud-static-publisher-list-targets', 'smartcloud-static-publisher-list-content-sync-rules', 'smartcloud-static-publisher-get-job-status' ), true ) ) { return 'read'; }
 		if ( str_contains( $name, 'upload-media-asset' ) ) { return 'publish_media'; }
 		if ( str_contains( $name, 'request-publish' ) || str_contains( $name, 'publishable-draft' ) || str_contains( $name, 'publish-approval' ) || str_contains( $name, 'proposal-approval' ) ) { return 'request_publish'; }
 		if ( preg_match( '/(?:^|[-\/])(publish|delete|trash|unpublish)(?:$|[-\/])/', $name ) ) { return 'forbidden'; }
@@ -264,8 +384,16 @@ final class McpAccessGuard {
 
 	private function actor_allows( ?ActorContext $actor, string $capability ): bool {
 		if ( ! $actor ) { return false; }
+		if ( null !== $actor->operation_grants() ) {
+			return true === $actor->allows_operation( $this->content_permission( $capability ) );
+		}
 		if ( self::MODE_OPEN === $actor->mode() && in_array( $capability, array( 'request_publish', 'publish_media' ), true ) ) { return false; }
-		$minimum = array( 'read' => 1, 'draft' => 2, 'propose' => 2, 'request_publish' => 3, 'publish_media' => 3 )[ $capability ] ?? 99;
+		if ( in_array( $capability, array( 'request_publish', 'publish_media' ), true ) && 'publisher' !== $actor->role() ) { return false; }
+		if ( 'site_build' === $capability ) {
+			return self::MODE_OPEN !== $actor->mode() && 'site-builder' === $actor->role()
+				&& in_array( self::CAPABILITY_SCOPE['site_build'], $actor->scopes(), true );
+		}
+		$minimum = array( 'read' => 1, 'draft' => 2, 'propose' => 2, 'request_publish' => 3, 'publish_media' => 3, 'site_build' => 4 )[ $capability ] ?? 99;
 		if ( $this->role_level( $actor->role() ) < $minimum ) { return false; }
 		$settings = $this->settings->get();
 		if ( true === $settings['enforce_scopes'] ) {
@@ -296,7 +424,12 @@ final class McpAccessGuard {
 			Activation::CAP_ASSIGN_TERMS, Activation::CAP_CREATE_TERMS, Activation::CAP_PROPOSE_UPDATES,
 			Activation::CAP_RUN_MIGRATIONS,
 		);
-		if ( 'cognito' === $this->actor->source() && 'publisher' === $this->actor->role() ) {
+		if ( null !== $this->actor->operation_grants() && ! $this->actor_allows( $this->actor, 'draft' )
+			&& ! $this->actor_allows( $this->actor, 'propose' ) ) {
+			$granted = array( 'read', Activation::CAP_USE );
+		}
+		if ( 'cognito' === $this->actor->source() && ( 'publisher' === $this->actor->role()
+			|| true === $this->actor->allows_operation( 'content.publish' ) ) ) {
 			$granted[] = Activation::CAP_PUBLISH_MEDIA;
 		}
 		foreach ( $granted as $capability ) { $allcaps[ $capability ] = true; }
@@ -458,6 +591,12 @@ final class McpAccessGuard {
 		return false;
 	}
 
+	private function ceiling_role( string $group_role, string $client_role ): string {
+		// Publisher and site-builder are distinct authorities, not an escalation chain.
+		if ( in_array( $group_role, array( 'publisher', 'site-builder' ), true ) && in_array( $client_role, array( 'publisher', 'site-builder' ), true ) && $group_role !== $client_role ) { return 'contributor'; }
+		return $this->role_level( $group_role ) <= $this->role_level( $client_role ) ? $group_role : $client_role;
+	}
+
 	private function role_level( string $role ): int { return self::ROLE_LEVEL[ $role ] ?? 0; }
 	private function groups_from_claims( array $claims, array $scopes ): array {
 		$groups = array_values(
@@ -530,10 +669,11 @@ final class McpAccessGuard {
 			'composer.draft'           => 'composer.draft',
 			'composer.propose'         => 'composer.propose',
 			'composer.publish.request' => 'composer.publish.request',
+			'composer.site.build'      => 'composer.site.build',
 		);
 		$scope_names = array_combine(
 			McpSecuritySettings::RESOURCE_SCOPE_NAMES,
-			array( 'composer.read', 'composer.draft', 'composer.propose', 'composer.publish.request' )
+			array( 'composer.read', 'composer.draft', 'composer.propose', 'composer.publish.request', 'composer.site.build' )
 		);
 		if ( '' !== $resource_uri ) {
 			foreach ( $scope_names as $name => $canonical ) {

@@ -6,6 +6,7 @@ namespace {
 	$options = array();
 	$filters = array();
 	$actions = array();
+	$registered_abilities = array();
 	$post_metadata = array();
 	class WP_Error {
 		public function __construct( public string $code = '', public string $message = '', public mixed $data = null ) {}
@@ -23,6 +24,7 @@ namespace {
 	class WP_REST_Response {
 		public function __construct(public array $data, public int $status) {}
 	}
+	function wp_register_ability(string $name, array $args): void { global $registered_abilities; $registered_abilities[$name] = $args; }
 	function get_option(string $key, mixed $default = false): mixed { global $options; return $options[$key] ?? $default; }
 	function update_option(string $key, mixed $value, bool $autoload = false): bool { global $options; $options[$key] = $value; return true; }
 	function sanitize_text_field(string $value): string { return trim(strip_tags($value)); }
@@ -48,6 +50,9 @@ namespace {
 		if (!$condition) { fwrite(STDERR, $message . PHP_EOL); exit(1); }
 	}
 
+	require_once dirname(__DIR__) . '/src/Domain/Configuration/EntityType.php';
+	require_once dirname(__DIR__) . '/src/Integration/Abilities/ComposerAbilities.php';
+	require_once dirname(__DIR__) . '/src/Integration/Abilities/SiteBuildConfigurationAbilities.php';
 	require_once dirname(__DIR__) . '/src/Execution/Execution_Exception.php';
 	require_once dirname(__DIR__) . '/src/Execution/Config_Repository.php';
 	require_once dirname(__DIR__) . '/src/Execution/Draft_Service.php';
@@ -97,6 +102,9 @@ namespace {
 	security_assert('read' === $guard->capability_for_name('smartcloud-static-publisher/list-targets'), 'Publisher target discovery must use the read capability boundary.');
 	security_assert('read' === $guard->capability_for_name('smartcloud-static-publisher/list-content-sync-rules'), 'Publisher rule discovery must use the read capability boundary.');
 	security_assert('read' === $guard->capability_for_name('smartcloud-static-publisher/get-job-status'), 'Publisher job status must use the read capability boundary.');
+	security_assert('read' === $guard->capability_for_name('smartcloud-static-publisher-get-job-status'), 'Publisher job status must use the same boundary under the MCP tool name.');
+	security_assert('site_build' === $guard->capability_for_name('smartcloud-commerce/get-entitlement-configuration'), 'Commerce entitlement discovery uses the scoped site administration boundary.');
+	security_assert(is_wp_error($guard->authorize_ability('smartcloud-commerce/get-entitlement-configuration')), 'Open mode cannot read the entitlement settings.');
 
 	$settings->save($normalized);
 	$protected = new \SmartCloud\AgentComposer\Security\McpAccessGuard($settings, new \SmartCloud\AgentComposer\Security\CognitoJwtValidator(), $config);
@@ -109,6 +117,46 @@ namespace {
 	$denial = is_array($last_denial) ? ($last_denial[1] ?? array()) : array();
 	security_assert(false === ($denial['bearer_present'] ?? null), 'Authentication diagnostics may report only whether a Bearer header exists.');
 	security_assert(!array_key_exists('authorization', $denial) && !array_key_exists('token', $denial), 'Authentication diagnostics must never expose bearer material.');
+	$relay_audience = 'https://mcp.example.test/workspace/site/mcp';
+	$relay_claims = array('iss' => 'https://cognito-idp.eu-central-1.amazonaws.com/eu-central-1_Provided1', 'sub' => 'relay-user', 'client_id' => 'client-1', 'token_use' => 'access', 'aud' => $relay_audience, 'iat' => time() - 1, 'exp' => time() + 60, 'cognito:groups' => array('editors'), 'scope' => $relay_audience . '/read ' . $relay_audience . '/draft ' . $relay_audience . '/site.build ' . $normalized['oauth_resource_uri'] . '/propose');
+	$relay_actor = $protected->authorize_relay_claims($relay_claims, $relay_audience);
+	security_assert($relay_actor instanceof \SmartCloud\AgentComposer\Security\ActorContext && array('composer.read', 'composer.draft') === $relay_actor->scopes(), 'Relay scopes must bind to its own audience and obey the configured app client scope ceiling.');
+	$designer = $normalized;
+	$designer['profiles'] = array(
+		'custom-design' => array('label' => 'Design', 'permissions' => array('theme.install', 'theme.export', 'theme.candidate', 'static-publisher.publish', 'static-publisher.read', 'commerce.read', 'unregistered.admin')),
+		'custom-client' => array('label' => 'Client', 'permissions' => array('theme.install', 'theme.export', 'static-publisher.publish', 'static-publisher.read', 'commerce.read', 'ai-kit.prompts.write')),
+	);
+	$designer['group_roles'] = array('designers' => 'custom-design');
+	$designer['clients'][0]['role_ceiling'] = 'custom-client';
+	$designer['clients'][0]['scopes'] = array('composer.read', 'composer.site.build');
+	$settings->save($designer);
+	$designer_claims = array_merge($relay_claims, array('cognito:groups' => array('designers')));
+	$designer_guard = new \SmartCloud\AgentComposer\Security\McpAccessGuard($settings, new \SmartCloud\AgentComposer\Security\CognitoJwtValidator(), $config);
+	security_assert($designer_guard->relay_transport_permission($designer_claims, $relay_audience) === true, 'A custom profile may be the only mapped group.');
+	security_assert($designer_guard->current_actor()->allows_operation('theme.install') === true, 'Both mapped role and client permit approved theme installation.');
+	security_assert(in_array('theme.export', $designer_guard->relay_operations(), true), 'The delegated actor may export theme archives.');
+	security_assert(!in_array('theme.candidate', $designer_guard->relay_operations(), true), 'The client ceiling independently denies uploading a theme candidate.');
+	security_assert($designer_guard->current_actor()->allows_operation('ai-kit.prompts.write') === false, 'A client profile cannot add a permission its group lacks.');
+	security_assert(true === $designer_guard->authorize_ability('smartcloud-static-publisher/schedule-job'), 'The profile controls Static Publisher jobs independently of Composer publishing.');
+	security_assert(true === $designer_guard->authorize_ability('smartcloud-commerce/get-entitlement-configuration'), 'Both the group and client may allow reading the Commerce configuration.');
+	security_assert(is_wp_error($designer_guard->authorize_ability('smartcloud-static-publisher/update-config')), 'Publication does not grant configuration writes.');
+	security_assert(is_wp_error($designer_guard->authorize_ability('smartcloud-agent-composer/publish')), 'Direct content publication remains forbidden.');
+	security_assert(is_wp_error($designer_guard->relay_site_build_permission($designer_claims, $relay_audience)), 'Granular permissions do not become blanket Site Builder authority.');
+	$designer_claims['scope'] = $relay_audience . '/read';
+	security_assert($designer_guard->relay_transport_permission($designer_claims, $relay_audience) === true, 'An actor can reconnect with narrower scopes.');
+	security_assert(!in_array('theme.export', $designer_guard->relay_operations(), true), 'Theme export needs the Site Builder OAuth scope.');
+	security_assert(is_wp_error($designer_guard->authorize_ability('smartcloud-static-publisher/schedule-job')), 'A missing scope denies the previously available call.');
+	security_assert(is_wp_error($designer_guard->authorize_ability('smartcloud-commerce-get-entitlement-configuration')), 'A missing Site Builder scope denies Commerce configuration reads.');
+	$settings->save($normalized);
+	security_assert(true === $protected->relay_read_permission($relay_claims, $relay_audience), 'The relay must be able to read alongside the existing tunnel resource.');
+	security_assert(is_wp_error($protected->relay_site_build_permission($relay_claims, $relay_audience)), 'A contributor must not acquire Site Build permission through the relay.');
+	$cimd_claims = array_replace($relay_claims, array('wpsuite_cimd_client_id' => 'https://client.example.test/oauth.json', 'scope' => $relay_audience . '/read'));
+	security_assert(is_wp_error($protected->authorize_relay_claims($cimd_claims, $relay_audience)), 'A CIMD relay request requires scope enforcement.');
+	$settings->save(array_replace($normalized, array('enforce_scopes' => true)));
+	security_assert(true === $protected->relay_read_permission($cimd_claims, $relay_audience), 'A scoped CIMD relay request must use the configured Composer client.');
+	security_assert(is_wp_error($protected->authorize_ability('smartcloud-agent-composer/create-content-draft')), 'The read scope must not permit a CIMD draft write.');
+	$settings->save($normalized);
+	foreach (array('aud' => 'wrong', 'token_use' => 'id', 'client_id' => 'unknown', 'exp' => time() - 1) as $key => $bad) { $invalid = $relay_claims; $invalid[$key] = $bad; security_assert(is_wp_error($protected->authorize_relay_claims($invalid, $relay_audience)), 'Relay must reject invalid ' . $key); }
 	$set_actor = new ReflectionMethod($protected, 'set_actor');
 	$set_actor->setAccessible(true);
 	$set_actor->invoke($protected, new \SmartCloud\AgentComposer\Security\ActorContext('cognito:reader', 'issuer', 'sub', '', array('readers'), 'client-1', array('composer.read'), 'reader', 'PROTECTED', 'cognito'));
@@ -116,6 +164,37 @@ namespace {
 	security_assert(is_wp_error($protected->authorize_ability('smartcloud-agent-composer/create-content-draft')), 'Reader must not create drafts.');
 	security_assert(is_wp_error($protected->authorize_ability('smartcloud-agent-composer/upload-media-asset')), 'Reader must not publish Media Library assets.');
 	security_assert(is_wp_error($protected->authorize_ability('smartcloud-agent-composer/inspect-publishable-draft')), 'Reader must not inspect another principal\'s draft through the Publisher handoff boundary.');
+	$config_names = array_map(static fn(string $operation): string => 'smartcloud-agent-composer/config-' . $operation, array('list', 'inspect', 'inspect-entity', 'create', 'clone', 'apply-changes', 'diff', 'validate'));
+	security_assert($config_names === \SmartCloud\AgentComposer\Integration\Abilities\SiteBuildConfigurationAbilities::names(), 'All eight bounded Site Build configuration abilities must be discoverable.');
+	(new \SmartCloud\AgentComposer\Integration\Abilities\SiteBuildConfigurationAbilities($protected))->register();
+	security_assert($config_names === array_keys($registered_abilities), 'Registration must expose exactly the declared configuration abilities.');
+	$relay_authorized = new ReflectionProperty($protected, 'relay_authorized');
+	$relay_authorized->setValue($protected, true);
+	foreach ($config_names as $name) {
+		security_assert('site_build' === $protected->capability_for_name($name), 'Configuration inspection and mutation must share the Site Build boundary: ' . $name);
+		security_assert(false === $registered_abilities[$name]['meta']['show_in_rest'], 'Configuration abilities must not be exposed directly through REST.');
+		security_assert(false === $registered_abilities[$name]['input_schema']['additionalProperties'], 'Configuration ability arguments must reject unknown fields.');
+		foreach (array('reader', 'contributor', 'publisher') as $role) {
+			$set_actor->invoke($protected, new \SmartCloud\AgentComposer\Security\ActorContext('cognito:test', 'issuer', 'sub', '', array(), 'client-1', array('composer.read', 'composer.draft', 'composer.propose', 'composer.publish.request', 'composer.site.build'), $role, 'PROTECTED', 'cognito'));
+			security_assert(is_wp_error($registered_abilities[$name]['permission_callback']()), $role . ' must not access ' . $name);
+			security_assert(is_wp_error($registered_abilities[$name]['execute_callback'](array())), 'Execution must independently enforce authorization for ' . $role . ': ' . $name);
+		}
+		$set_actor->invoke($protected, new \SmartCloud\AgentComposer\Security\ActorContext('cognito:builder', 'issuer', 'sub', '', array(), 'client-1', array('composer.read'), 'site-builder', 'PROTECTED', 'cognito'));
+		security_assert(is_wp_error($registered_abilities[$name]['permission_callback']()), 'Site-builder without actual site.build scope must be denied even when general scope enforcement is disabled: ' . $name);
+		$set_actor->invoke($protected, new \SmartCloud\AgentComposer\Security\ActorContext('cognito:builder', 'issuer', 'sub', '', array(), 'client-1', array('composer.site.build'), 'site-builder', 'PROTECTED', 'cognito'));
+		security_assert(true === $registered_abilities[$name]['permission_callback'](), 'Scoped site-builder through the relay must be authorized: ' . $name);
+		$relay_authorized->setValue($protected, false);
+		security_assert(is_wp_error($registered_abilities[$name]['permission_callback']()), 'Direct protected transport must not expose configuration ability: ' . $name);
+		$relay_authorized->setValue($protected, true);
+	}
+	$relay_authorized->setValue($protected, false);
+	security_assert(100 === $registered_abilities['smartcloud-agent-composer/config-apply-changes']['input_schema']['properties']['changes']['maxItems'], 'Configuration changes must have a bounded batch size.');
+	$ceiling = new ReflectionMethod($protected, 'ceiling_role');
+	security_assert('contributor' === $ceiling->invoke($protected, 'publisher', 'site-builder') && 'contributor' === $ceiling->invoke($protected, 'site-builder', 'publisher'), 'Publisher and site-builder ceilings must not grant each other their distinct authority.');
+	security_assert('site-builder' === $ceiling->invoke($protected, 'site-builder', 'site-builder'), 'Matching site-builder policy must retain site-builder.');
+	$set_actor->invoke($protected, new \SmartCloud\AgentComposer\Security\ActorContext('cognito:builder', 'issuer', 'sub', '', array(), 'client-1', array('composer.read', 'composer.draft', 'composer.propose', 'composer.publish.request', 'composer.site.build'), 'site-builder', 'PROTECTED', 'cognito'));
+	security_assert(is_wp_error($protected->authorize_ability('smartcloud-agent-composer/request-publish')), 'Site-builder must not acquire Publisher handoff.');
+	security_assert(is_wp_error($protected->authorize_ability('smartcloud-agent-composer/upload-media-asset')), 'Site-builder must not publish media.');
 	$canonical_scopes = new ReflectionMethod($protected, 'canonical_scopes');
 	$canonical_scopes->setAccessible(true);
 	security_assert(array('composer.read') === $canonical_scopes->invoke($protected, array('https://tunnel-service.example.test/v1/mcp/tunnel_example/read'), $normalized['oauth_resource_uri']), 'Only a scope bound to the configured resource must normalize to the Composer canonical name.');
