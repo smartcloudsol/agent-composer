@@ -24,12 +24,17 @@ final class RelayAuthorization {
 			'methods'             => 'POST',
 			'permission_callback' => array( $this, 'adapter_permission' ),
 			'callback'            => function ( \WP_REST_Request $request ): \WP_REST_Response {
+				$revision = RelayCacheRevision::may_attest() ? RelayCacheRevision::current() : null;
 				$local = new \WP_REST_Request( 'POST', '/mcp/' . ComposerMcpServer::SERVER_ID );
 				$local->set_body( $request->get_body() );
 				foreach ( $request->get_headers() as $name => $values ) {
 					$local->set_header( $name, $values );
 				}
-				return rest_do_request( $local );
+				$response = rest_do_request( $local );
+				if ( null !== $revision && $revision === RelayCacheRevision::current() ) {
+					$response->header( RelayCacheRevision::HEADER, $revision );
+				}
+				return $response;
 			},
 		) );
 

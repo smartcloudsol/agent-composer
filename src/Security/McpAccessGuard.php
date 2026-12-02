@@ -188,9 +188,6 @@ final class McpAccessGuard {
 		}
 		$client_role = is_array( $client ) ? (string) $client['role_ceiling'] : $group_role;
 		$role = $this->ceiling_role( $group_role, $client_role );
-		if ( 'publisher' === $client_role && in_array( 'publisher', $mapped_roles, true ) ) {
-			$role = 'publisher';
-		}
 		$token_scopes = $this->canonical_scopes( $raw_scopes, $relay_audience ?? (string) $settings['oauth_resource_uri'] );
 		$configured_scopes = $this->canonical_scopes( is_array( $client ) ? (array) ( $client['scopes'] ?? array() ) : array(), '' );
 		$scopes = empty( $configured_scopes ) ? $token_scopes : array_values( array_intersect( $token_scopes, $configured_scopes ) );
@@ -388,7 +385,6 @@ final class McpAccessGuard {
 			return true === $actor->allows_operation( $this->content_permission( $capability ) );
 		}
 		if ( self::MODE_OPEN === $actor->mode() && in_array( $capability, array( 'request_publish', 'publish_media' ), true ) ) { return false; }
-		if ( in_array( $capability, array( 'request_publish', 'publish_media' ), true ) && 'publisher' !== $actor->role() ) { return false; }
 		if ( 'site_build' === $capability ) {
 			return self::MODE_OPEN !== $actor->mode() && 'site-builder' === $actor->role()
 				&& in_array( self::CAPABILITY_SCOPE['site_build'], $actor->scopes(), true );
@@ -428,8 +424,7 @@ final class McpAccessGuard {
 			&& ! $this->actor_allows( $this->actor, 'propose' ) ) {
 			$granted = array( 'read', Activation::CAP_USE );
 		}
-		if ( 'cognito' === $this->actor->source() && ( 'publisher' === $this->actor->role()
-			|| true === $this->actor->allows_operation( 'content.publish' ) ) ) {
+		if ( 'cognito' === $this->actor->source() && $this->actor_allows( $this->actor, 'publish_media' ) ) {
 			$granted[] = Activation::CAP_PUBLISH_MEDIA;
 		}
 		foreach ( $granted as $capability ) { $allcaps[ $capability ] = true; }
@@ -592,8 +587,6 @@ final class McpAccessGuard {
 	}
 
 	private function ceiling_role( string $group_role, string $client_role ): string {
-		// Publisher and site-builder are distinct authorities, not an escalation chain.
-		if ( in_array( $group_role, array( 'publisher', 'site-builder' ), true ) && in_array( $client_role, array( 'publisher', 'site-builder' ), true ) && $group_role !== $client_role ) { return 'contributor'; }
 		return $this->role_level( $group_role ) <= $this->role_level( $client_role ) ? $group_role : $client_role;
 	}
 

@@ -43,6 +43,7 @@ use SmartCloud\AgentComposer\Infrastructure\Persistence\WordPressConfigurationRe
 use SmartCloud\AgentComposer\Infrastructure\WordPress\InstanceSlotEditorController;
 use SmartCloud\AgentComposer\Integration\Abilities\ExecutionAbilityAliases;
 use SmartCloud\AgentComposer\Integration\Mcp\ComposerMcpServer;
+use SmartCloud\AgentComposer\Integration\Mcp\RelayCacheRevision;
 use SmartCloud\AgentComposer\Security\CognitoJwtValidator;
 use SmartCloud\AgentComposer\Security\McpAccessGuard;
 use SmartCloud\AgentComposer\Security\McpSecuritySettings;
@@ -115,6 +116,7 @@ final class ExecutionRuntime {
 
 	public function hooks(): void {
 		$this->mcp_access->register_hooks();
+		RelayCacheRevision::register();
 		if ( defined( 'WPSUITE_MCP_RELAY' ) ) {
 			add_action( 'rest_api_init', array( new \SmartCloud\AgentComposer\Integration\Mcp\RelayAuthorization( $this->mcp_access ), 'register' ) );
 			add_action( 'wp_abilities_api_init', array( new \SmartCloud\AgentComposer\Integration\Abilities\SiteBuildConfigurationAbilities( $this->mcp_access ), 'register' ), 30 );

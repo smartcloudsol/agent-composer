@@ -20,7 +20,7 @@ final class McpSecuritySettings {
 		'commerce.read' => 'site.build',
 		'consent.read' => 'site.build', 'content-relations.read' => 'site.build',
 		'host.read' => 'site.build', 'host.restart' => 'site.build', 'plugins.install' => 'site.build', 'theme.install' => 'site.build',
-		'theme.export' => 'site.build', 'theme.candidate' => 'site.build',
+		'theme.export' => 'site.build', 'theme.candidate' => 'site.build', 'theme.apply' => 'site.build',
 	);
 
 	public static function role_permissions( string $role, array $profiles = array() ): array {
@@ -28,11 +28,11 @@ final class McpSecuritySettings {
 		if ( ! in_array( $role, self::ROLES, true ) ) { return array(); }
 		$grants = array( 'content.read', 'flow.read', 'static-publisher.read' );
 		if ( 'reader' !== $role ) { array_push( $grants, 'content.draft', 'content.propose' ); }
-		if ( 'publisher' === $role ) { array_push( $grants, 'content.publish', 'static-publisher.publish' ); }
+		if ( in_array( $role, array( 'publisher', 'site-builder' ), true ) ) { array_push( $grants, 'content.publish', 'static-publisher.publish' ); }
 		if ( 'site-builder' === $role ) {
-			$grants = array_merge( $grants, array_keys( array_filter( self::PERMISSIONS, static fn( string $scope ): bool => 'site.build' === $scope ) ) );
+			$grants = array_merge( $grants, array_keys( array_filter( self::PERMISSIONS, static fn( string $scope, string $permission ): bool => 'site.build' === $scope && 'theme.apply' !== $permission, ARRAY_FILTER_USE_BOTH ) ) );
 		}
-		return $grants;
+		return array_values( array_unique( $grants ) );
 	}
 
 	public static function option_name(): string {

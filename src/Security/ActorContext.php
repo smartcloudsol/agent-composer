@@ -32,7 +32,7 @@ final class ActorContext {
 		return null === $this->operation_grants ? null : in_array( $permission, $this->operation_grants, true );
 	}
 	public function can_request_publication(): bool {
-		return $this->allows_operation( 'content.publish' ) ?? ( 'publisher' === $this->role );
+		return $this->allows_operation( 'content.publish' ) ?? in_array( $this->role, array( 'publisher', 'site-builder' ), true );
 	}
 
 	public function audit_context(): array {
