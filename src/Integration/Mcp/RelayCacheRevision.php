@@ -62,14 +62,18 @@ final class RelayCacheRevision {
 		if ( self::$writer || ! self::tracked( $option ) ) { return; }
 		$path = self::path();
 		if ( null === $path ) { return; }
+		// A native handle keeps the revision locked for the whole WordPress update.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		$file = fopen( $path, 'r+b' );
 		if ( false === $file || ! flock( $file, LOCK_EX ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the native lock handle.
 			if ( is_resource( $file ) ) { fclose( $file ); }
 			throw new \RuntimeException( 'Cannot invalidate the local MCP authorization snapshot.' );
 		}
 		try {
 			self::write( $file, 'pending:' . bin2hex( random_bytes( 16 ) ) . "\n" );
 		} catch ( \Throwable $error ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the native lock handle.
 			fclose( $file );
 			throw $error;
 		}
@@ -78,6 +82,7 @@ final class RelayCacheRevision {
 			try {
 				self::write( $file, 'ready:' . bin2hex( random_bytes( 16 ) ) . "\n" );
 			} finally {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the native lock handle.
 				fclose( $file );
 				self::$writer = null;
 			}
@@ -102,6 +107,7 @@ final class RelayCacheRevision {
 
 	private static function write( mixed $file, string $state ): void {
 		// Invalidate the old record before publishing any bytes of the new one.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Write through the existing exclusive lock.
 		if ( ! ftruncate( $file, 0 ) || ! rewind( $file ) || fwrite( $file, $state ) !== strlen( $state ) || ! fflush( $file ) ) {
 			throw new \RuntimeException( 'Cannot update the local MCP authorization snapshot.' );
 		}
