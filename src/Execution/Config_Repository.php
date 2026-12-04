@@ -1225,11 +1225,11 @@ final class Config_Repository {
 
 	private function safe_theme_data( array $data ): array {
 		$encoded = wp_json_encode( $data );
-		if ( ! is_string( $encoded ) || strlen( $encoded ) > 250000 ) {
-			return array( 'truncated' => true );
+		$decoded = is_string( $encoded ) ? json_decode( $encoded, true ) : null;
+		if ( ! is_array( $decoded ) ) {
+			throw new Execution_Exception( 'design_context_json_invalid', 'The active theme settings or styles cannot be represented as JSON.' );
 		}
-		$decoded = json_decode( $encoded, true );
-		return is_array( $decoded ) ? $decoded : array();
+		return $decoded;
 	}
 
 	private function markup_contract_from_policy( array $policy ): ?array {

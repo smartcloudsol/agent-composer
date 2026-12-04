@@ -29,27 +29,42 @@ final class RelayCacheRevision {
 
 	// Third-party actor policy can change outside the options monitored here.
 	public static function may_attest(): bool {
+		// The on-disk marker belongs to a WordPress installation, including all blogs in multisite.
+		if ( is_multisite() ) { return false; }
 		foreach ( array(
 			'smartcloud_agent_composer_mcp_effective_role',
 			'smartcloud_agent_composer_mcp_actor_context',
 			'smartcloud_agent_composer_actor_context',
+			'smartcloud_agent_composer_actor_resolved',
+			'smartcloud_agent_composer_mcp_actor_resolved',
+			'smartcloud_composer_design_policy',
 		) as $hook ) {
 			if ( has_filter( $hook ) ) { return false; }
 		}
 		global $wp_filter;
 		$publisher = 'SmartCloud\\WPSuite\\StaticPublisher\\JobAbilities';
+		$answers = 'SmartCloud\\WPSuite\\AiKit\\Abilities\\Provider';
+		$gatey = 'SmartCloud\\WPSuite\\Gatey\\Abilities\\Provider';
 		foreach ( array(
-			'mcp_adapter_tools_list' => McpAccessGuard::class,
-			'mcp_adapter_pre_tool_call' => McpAccessGuard::class,
-			'mcp_adapter_tool_call_result' => McpAccessGuard::class,
-			'smartcloud_agent_composer_mcp_visible_tools' => $publisher,
-			'smartcloud_agent_composer_mcp_authorize_tool' => $publisher,
-		) as $hook => $known_class ) {
+			'mcp_adapter_tools_list' => array( McpAccessGuard::class => 'filter_tools' ),
+			'mcp_adapter_pre_tool_call' => array( McpAccessGuard::class => 'filter_tool_call' ),
+			'mcp_adapter_tool_call_result' => array( McpAccessGuard::class => 'filter_tool_result' ),
+			'smartcloud_agent_composer_mcp_visible_tools' => array( $publisher => 'filterComposerVisibleTools' ),
+			'smartcloud_agent_composer_mcp_authorize_tool' => array( $publisher => 'authorizeComposerTool' ),
+			'smartcloud_agent_composer_mcp_ability_names' => array( $publisher => 'addComposerAbilities' ),
+			'smartcloud_agent_composer_mcp_external_ability_capability' => array(
+				$answers => 'knowledge_sync_mcp_capability', $gatey => 'admin_capability', $publisher => 'composerCapability',
+			),
+			'smartcloud_agent_composer_mcp_operation_permission' => array(
+				$answers => 'knowledge_permission', $gatey => 'admin_operation_permission',
+			),
+		) as $hook => $known_methods ) {
 			foreach ( ( $wp_filter[ $hook ]->callbacks ?? array() ) as $callbacks ) {
 				foreach ( $callbacks as $callback ) {
 					$callable = $callback['function'];
-					if ( ! is_array( $callable ) || ! is_object( $callable[0] )
-						|| get_class( $callable[0] ) !== $known_class ) { return false; }
+					$handler = is_array( $callable ) ? ( $callable[0] ?? null ) : null;
+					if ( ! is_object( $handler ) || ! isset( $known_methods[ get_class( $handler ) ] ) ||
+						$known_methods[ get_class( $handler ) ] !== ( $callable[1] ?? null ) ) { return false; }
 				}
 			}
 		}

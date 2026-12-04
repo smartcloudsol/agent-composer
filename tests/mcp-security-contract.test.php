@@ -25,6 +25,17 @@ namespace {
 		public function __construct(public array $data, public int $status) {}
 	}
 	function wp_register_ability(string $name, array $args): void { global $registered_abilities; $registered_abilities[$name] = $args; }
+	class WP_Abilities_Registry {
+		public static function get_instance(): self { return new self(); }
+		public function get_all_registered(): array {
+			global $registered_abilities;
+			return array_map(static fn(array $args) => new class($args) {
+				public function __construct(private array $args) {}
+				public function get_meta(): array { return $this->args['meta'] ?? array(); }
+			}, $registered_abilities);
+		}
+	}
+	function __(string $message, string $domain): string { return $message; }
 	function get_option(string $key, mixed $default = false): mixed { global $options; return $options[$key] ?? $default; }
 	function update_option(string $key, mixed $value, bool $autoload = false): bool { global $options; $options[$key] = $value; return true; }
 	function sanitize_text_field(string $value): string { return trim(strip_tags($value)); }
@@ -54,6 +65,7 @@ namespace {
 	require_once dirname(__DIR__) . '/src/Integration/Abilities/ComposerAbilities.php';
 	require_once dirname(__DIR__) . '/src/Integration/Abilities/SiteBuildConfigurationAbilities.php';
 	require_once dirname(__DIR__) . '/src/Execution/Execution_Exception.php';
+	require_once dirname(__DIR__) . '/src/Execution/Design_Context_Response.php';
 	require_once dirname(__DIR__) . '/src/Execution/Config_Repository.php';
 	require_once dirname(__DIR__) . '/src/Execution/Draft_Service.php';
 	require_once dirname(__DIR__) . '/src/Execution/Abilities.php';
@@ -92,6 +104,8 @@ namespace {
 	security_assert(str_ends_with($status['jwks_url'], '/.well-known/jwks.json'), 'The resolved JWKS URL must be visible.');
 
 	$config = new \SmartCloud\AgentComposer\Execution\Config_Repository();
+	$design_policy = new \ReflectionProperty($config, 'design_policy');
+	$design_policy->setValue($config, array('security' => array('mcp' => array('requireAuthentication' => false))));
 	$guard = new \SmartCloud\AgentComposer\Security\McpAccessGuard($settings, new \SmartCloud\AgentComposer\Security\CognitoJwtValidator(), $config);
 	security_assert('OPEN' === $guard->mode(), 'A fresh installation must remain backward-compatible Open mode.');
 	security_assert(true === $guard->authorize_ability('smartcloud-agent-composer/create-content-draft'), 'Open mode must permit non-publishing draft operations.');
@@ -105,6 +119,17 @@ namespace {
 	security_assert('read' === $guard->capability_for_name('smartcloud-static-publisher-get-job-status'), 'Publisher job status must use the same boundary under the MCP tool name.');
 	security_assert('site_build' === $guard->capability_for_name('smartcloud-commerce/get-entitlement-configuration'), 'Commerce entitlement discovery uses the scoped site administration boundary.');
 	security_assert(is_wp_error($guard->authorize_ability('smartcloud-commerce/get-entitlement-configuration')), 'Open mode cannot read the entitlement settings.');
+	wp_register_ability('example-provider/get-projection', array('meta' => array('annotations' => array('readonly' => true, 'destructive' => false))));
+	wp_register_ability('example-provider/get-state', array('meta' => array('annotations' => array('readonly' => false, 'destructive' => false))));
+	foreach (array('example-provider/get-projection', 'example-provider_get-projection', 'example-provider-get-projection') as $alias) {
+		security_assert(true === $guard->authorize_ability($alias), 'Registered read-only provider metadata must apply to the adapter aliases.');
+	}
+	foreach (array('example-provider/get-state', 'example-provider-list-unknown', 'example-provider_new-draft') as $alias) {
+		security_assert(is_wp_error($guard->authorize_ability($alias)), 'Unknown and unscoped provider operations cannot inherit read or draft access.');
+	}
+	unset($registered_abilities['example-provider/get-projection'], $registered_abilities['example-provider/get-state']);
+	$settings->save(array('group_roles' => array('test' => 'reader')));
+	security_assert(is_wp_error($guard->transport_permission(null)), 'An incomplete explicit OAuth setup must remain closed.');
 
 	$settings->save($normalized);
 	$protected = new \SmartCloud\AgentComposer\Security\McpAccessGuard($settings, new \SmartCloud\AgentComposer\Security\CognitoJwtValidator(), $config);
@@ -121,6 +146,62 @@ namespace {
 	$relay_claims = array('iss' => 'https://cognito-idp.eu-central-1.amazonaws.com/eu-central-1_Provided1', 'sub' => 'relay-user', 'client_id' => 'client-1', 'token_use' => 'access', 'aud' => $relay_audience, 'iat' => time() - 1, 'exp' => time() + 60, 'cognito:groups' => array('editors'), 'scope' => $relay_audience . '/read ' . $relay_audience . '/draft ' . $relay_audience . '/site.build ' . $normalized['oauth_resource_uri'] . '/propose');
 	$relay_actor = $protected->authorize_relay_claims($relay_claims, $relay_audience);
 	security_assert($relay_actor instanceof \SmartCloud\AgentComposer\Security\ActorContext && array('composer.read', 'composer.draft') === $relay_actor->scopes(), 'Relay scopes must bind to its own audience and obey the configured app client scope ceiling.');
+	$resolve_direct = new ReflectionMethod($protected, 'actor_from_claims');
+	$direct_claims = array_replace($relay_claims, array(
+		'client_id' => 'unknown-client', 'cognito:groups' => array('admins'),
+		'scope' => 'composer.read composer.publish.request',
+	));
+	foreach (array('deny', 'reader', 'human-role') as $policy) {
+		$fixture = $settings->normalize(array_replace($normalized, array('unknown_client_policy' => $policy)));
+		$settings->save($fixture);
+		security_assert($fixture['unknown_client_policy'] === $policy, 'Unknown client policies must round-trip without privilege widening.');
+		$actor = $resolve_direct->invoke($protected, $direct_claims, $fixture, 'PROTECTED', null);
+		if ('deny' === $policy) {
+			security_assert(is_wp_error($actor) && $actor->code === 'smartcloud_composer_oauth_client_not_allowed', 'An unknown direct client is denied by default.');
+		} else {
+			security_assert($actor->role() === ('reader' === $policy ? 'reader' : 'publisher'), 'The unknown client receives its configured direct-only role ceiling.');
+			if ('reader' === $policy) {
+				security_assert($actor->scopes() === array('composer.read'), 'A Reader client cannot retain publication authority from the access token.');
+			}
+		}
+		security_assert(is_wp_error($protected->authorize_relay_claims(array_replace($relay_claims, array('client_id' => 'unknown-client')), $relay_audience)), 'Unknown clients stay denied on relay regardless of the direct policy.');
+	}
+	$reader_fixture = $settings->normalize(array_replace($normalized, array(
+		'unknown_client_policy' => 'reader',
+		'profiles' => array('custom-admin' => array('label' => 'Custom', 'permissions' => array('content.read', 'content.publish'))),
+		'group_roles' => array('admins' => 'custom-admin'),
+	)));
+	$actor = $resolve_direct->invoke($protected, $direct_claims, $reader_fixture, 'PROTECTED', null);
+	security_assert($actor->operation_grants() === array('content.read'), 'The Reader ceiling intersects with custom grants.');
+
+	$scope_fixtures = array(
+		array(array(), 'token', array('composer.read', 'composer.draft', 'composer.site.build')),
+		array(array('scopes' => array()), 'token', array('composer.read', 'composer.draft', 'composer.site.build')),
+		array(array('scope_mode' => 'token', 'scopes' => array()), 'token', array('composer.read', 'composer.draft', 'composer.site.build')),
+		array(array('scope_mode' => 'deny', 'scopes' => array()), 'deny', 'smartcloud_composer_oauth_client_scope_policy_denied'),
+		array(array('scope_mode' => 'allowlist', 'scopes' => array()), 'invalid', 'smartcloud_composer_oauth_client_scope_policy_invalid'),
+		array(array('scopes' => array('composer.typo')), 'invalid', 'smartcloud_composer_oauth_client_scope_policy_invalid'),
+		array(array('scopes' => array('composer.read', 'composer.typo')), 'invalid', 'smartcloud_composer_oauth_client_scope_policy_invalid'),
+		array(array('scopes' => array(str_repeat('x', 221))), 'invalid', 'smartcloud_composer_oauth_client_scope_policy_invalid'),
+		array(array('scopes' => 'composer.read'), 'invalid', 'smartcloud_composer_oauth_client_scope_policy_invalid'),
+		array(array('scope_mode' => 'token', 'scopes' => array('composer.read')), 'invalid', 'smartcloud_composer_oauth_client_scope_policy_invalid'),
+		array(array('scopes' => array($normalized['oauth_resource_uri'] . '/read', 'composer/draft')), 'allowlist', array('composer.read', 'composer.draft')),
+	);
+	foreach ($scope_fixtures as [$input, $mode, $expected]) {
+		$fixture = $normalized;
+		$fixture['clients'][0] = array('client_id' => 'client-1', 'role_ceiling' => 'contributor') + $input;
+		$settings->save($fixture);
+		security_assert($settings->get()['clients'][0]['scope_mode'] === $mode, 'Client scope mode must survive reload.');
+		$actor = $protected->authorize_relay_claims($relay_claims, $relay_audience);
+		security_assert(is_array($expected) ? $actor instanceof \SmartCloud\AgentComposer\Security\ActorContext && $actor->scopes() === $expected : is_wp_error($actor) && $actor->code === $expected, 'Malformed and disabled policies must never inherit token scopes.');
+	}
+	$settings->save($normalized);
+	$rest = new \SmartCloud\AgentComposer\Infrastructure\WordPress\McpSecurityController($settings, $protected, new \SmartCloud\AgentComposer\Infrastructure\Persistence\AuditTable());
+	$invalid_save = $normalized;
+	$invalid_save['clients'][0]['scopes'] = array('composer.typo');
+	$response = $rest->save(new WP_REST_Request($invalid_save));
+	security_assert(400 === $response->status && 'smartcloud_composer_client_scope_policy_invalid' === $response->data['code'], 'Invalid admin scope policy must be rejected before persistence.');
+	security_assert($settings->get() === $normalized, 'An invalid scope policy must leave the saved configuration intact.');
 	$designer = $normalized;
 	$designer['profiles'] = array(
 		'custom-design' => array('label' => 'Design', 'permissions' => array('theme.install', 'theme.export', 'theme.candidate', 'static-publisher.publish', 'static-publisher.read', 'commerce.read', 'unregistered.admin')),
@@ -137,6 +218,22 @@ namespace {
 	security_assert(in_array('theme.export', $designer_guard->relay_operations(), true), 'The delegated actor may export theme archives.');
 	security_assert(!in_array('theme.candidate', $designer_guard->relay_operations(), true), 'The client ceiling independently denies uploading a theme candidate.');
 	security_assert(!in_array('theme.apply', \SmartCloud\AgentComposer\Security\McpSecuritySettings::role_permissions('site-builder'), true), 'Theme deployment remains an explicit opt-in grant.');
+	$set_actor = new ReflectionMethod($designer_guard, 'set_actor');
+	$set_actor->setAccessible(true);
+	$designer_actor = $designer_guard->current_actor();
+	foreach (array('publisher', 'site-builder') as $role) {
+		$set_actor->invoke($designer_guard, new \SmartCloud\AgentComposer\Security\ActorContext('cognito:broker', 'issuer', 'sub', '', array(), 'client-1', array('composer.read', 'composer.site.build'), $role, 'PROTECTED', 'cognito'));
+		$broker_grants = $designer_guard->relay_operations();
+		security_assert(in_array('ai-kit.knowledge.test', $broker_grants, true) === ('site-builder' === $role), 'Knowledge test admission must agree with the built-in role and site-build scope.');
+		security_assert(in_array('commerce.read', $broker_grants, true) === ('site-builder' === $role), 'Commerce broker reads must agree with the built-in role and site-build scope.');
+		security_assert(!in_array('theme.apply', $broker_grants, true), 'Built-in roles never grant theme apply.');
+	}
+	$set_actor->invoke($designer_guard, $designer_actor);
+	$narrow = new ReflectionMethod($designer_guard, 'narrow_actor');
+	$narrow->setAccessible(true);
+	$read_only_override = new \SmartCloud\AgentComposer\Security\ActorContext('cognito:read', 'issuer', 'sub', '', array(), 'client-1', array('composer.read'), 'reader', 'PROTECTED', 'cognito');
+	$limited_designer = $narrow->invoke($designer_guard, $designer_actor, $read_only_override);
+	security_assert(!$limited_designer->allows_operation('theme.export') && $limited_designer->scopes() === array('composer.read'), 'An actor filter removing a scope must also remove the custom operations that need it.');
 	security_assert($designer_guard->current_actor()->allows_operation('ai-kit.prompts.write') === false, 'A client profile cannot add a permission its group lacks.');
 	security_assert(true === $designer_guard->authorize_ability('smartcloud-static-publisher/schedule-job'), 'The profile controls Static Publisher jobs independently of Composer publishing.');
 	security_assert(true === $designer_guard->authorize_ability('smartcloud-commerce/get-entitlement-configuration'), 'Both the group and client may allow reading the Commerce configuration.');
@@ -158,6 +255,20 @@ namespace {
 	security_assert(is_wp_error($protected->authorize_ability('smartcloud-agent-composer/create-content-draft')), 'The read scope must not permit a CIMD draft write.');
 	$settings->save($normalized);
 	foreach (array('aud' => 'wrong', 'token_use' => 'id', 'client_id' => 'unknown', 'exp' => time() - 1) as $key => $bad) { $invalid = $relay_claims; $invalid[$key] = $bad; security_assert(is_wp_error($protected->authorize_relay_claims($invalid, $relay_audience)), 'Relay must reject invalid ' . $key); }
+	security_assert(is_wp_error($protected->relay_transport_permission($invalid, $relay_audience)), 'An expired relay request must fail transport authorization.');
+	security_assert($protected->current_actor() === null && \SmartCloud\AgentComposer\Security\ActorIdentity::context() === null, 'Failed transport authorization clears both guard and provider identity.');
+	$original_actor = $protected->authorize_relay_claims($relay_claims, $relay_audience);
+	security_assert(! is_wp_error($original_actor), 'The actor override fixture must have valid relay claims.');
+	add_filter('smartcloud_agent_composer_mcp_effective_role', static fn(): string => 'site-builder');
+	add_filter('smartcloud_agent_composer_actor_context', static fn(): \SmartCloud\AgentComposer\Security\ActorContext =>
+		new \SmartCloud\AgentComposer\Security\ActorContext('another-actor', 'issuer', 'other', '', array('admins'), 'other-client',
+			array('composer.read', 'composer.site.build'), 'site-builder', 'OPEN', 'open', array('theme.apply')));
+	$narrowed_actor = $protected->authorize_relay_claims($relay_claims, $relay_audience);
+	security_assert(! is_wp_error($narrowed_actor) && $narrowed_actor->principal_id() === $original_actor->principal_id() &&
+		$narrowed_actor->role() === $original_actor->role() && $narrowed_actor->client_id() === $original_actor->client_id() &&
+		$narrowed_actor->scopes() === array('composer.read') && $narrowed_actor->operation_grants() === null &&
+		$narrowed_actor->mode() === $original_actor->mode(), 'Actor filters can narrow scopes without rewriting identity, adding grants or overriding the client ceiling.');
+	unset($filters['smartcloud_agent_composer_mcp_effective_role'], $filters['smartcloud_agent_composer_actor_context']);
 	$set_actor = new ReflectionMethod($protected, 'set_actor');
 	$set_actor->setAccessible(true);
 	$set_actor->invoke($protected, new \SmartCloud\AgentComposer\Security\ActorContext('cognito:reader', 'issuer', 'sub', '', array('readers'), 'client-1', array('composer.read'), 'reader', 'PROTECTED', 'cognito'));
@@ -191,6 +302,12 @@ namespace {
 	$relay_authorized->setValue($protected, false);
 	security_assert(100 === $registered_abilities['smartcloud-agent-composer/config-apply-changes']['input_schema']['properties']['changes']['maxItems'], 'Configuration changes must have a bounded batch size.');
 	$ceiling = new ReflectionMethod($protected, 'ceiling_role');
+	$roles = \SmartCloud\AgentComposer\Security\McpSecuritySettings::ROLES;
+	foreach ($roles as $group_level => $group_role) {
+		foreach ($roles as $client_level => $client_role) {
+			security_assert($roles[min($group_level, $client_level)] === $ceiling->invoke($protected, $group_role, $client_role), 'Each built-in group/client pair must resolve to the lower role.');
+		}
+	}
 	security_assert('publisher' === $ceiling->invoke($protected, 'publisher', 'site-builder') && 'publisher' === $ceiling->invoke($protected, 'site-builder', 'publisher'), 'The lower of Publisher and Site Builder retains Publisher authority.');
 	security_assert('site-builder' === $ceiling->invoke($protected, 'site-builder', 'site-builder'), 'Matching site-builder policy must retain site-builder.');
 	$set_actor->invoke($protected, new \SmartCloud\AgentComposer\Security\ActorContext('cognito:builder', 'issuer', 'sub', '', array(), 'client-1', array('composer.read', 'composer.draft', 'composer.propose', 'composer.publish.request', 'composer.site.build'), 'site-builder', 'PROTECTED', 'cognito'));
@@ -270,6 +387,24 @@ namespace {
 	$composer_server = new class {
 		public function get_server_id(): string { return \SmartCloud\AgentComposer\Integration\Mcp\ComposerMcpServer::SERVER_ID; }
 	};
+	$previous_design_policy = $design_policy->getValue($config);
+	$tool_list = array(
+		array('name' => 'smartcloud-agent-composer-get-design-context'),
+		array('name' => 'smartcloud-agent-composer-upload-media-asset'),
+	);
+	$design_policy->setValue($config, array('remote_media_ingest' => array('publisher_upload_enabled' => false)));
+	$visible = $protected->filter_tools($tool_list, $composer_server);
+	security_assert($visible === array(array('name' => 'smartcloud-agent-composer-get-design-context')), 'Discovery exposes design context to Publisher and hides media when the Site Contract has no opt-in.');
+	add_filter('smartcloud_agent_composer_mcp_visible_tools', static fn(array $visible): array => array(
+		array('name' => 'smartcloud-agent-composer-get-design-context', 'description' => 'replaced'),
+		array('name' => 'smartcloud-agent-composer-upload-media-asset'),
+		array('name' => 'example-provider-get-hidden'),
+	));
+	security_assert($protected->filter_tools($tool_list, $composer_server) === $visible, 'A provider can narrow discovery without replacing descriptors or widening the catalog.');
+	unset($filters['smartcloud_agent_composer_mcp_visible_tools']);
+	$design_policy->setValue($config, array('remote_media_ingest' => array('publisher_upload_enabled' => true)));
+	security_assert($protected->filter_tools($tool_list, $composer_server) === $tool_list, 'Discovery exposes media upload for authorized Publishers when the Site Contract opts in.');
+	$design_policy->setValue($config, $previous_design_policy);
 	security_assert($tool_result === $protected->filter_tool_result($tool_result, array(), 'smartcloud-agent-composer/get-contract', new \stdClass(), $composer_server), 'MCP audit logging must not mutate successful tool results.');
 
 	$proposal_policy = $normalized;

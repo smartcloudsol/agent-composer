@@ -1,7 +1,7 @@
 {
   "contract": "smartcloud-agent-composer-execution",
   "files": {
-    "Abilities.php": "sha256:07c22a27a365c342b0fca9383ac2837323b37a0ca21655fe63fbfc955510fe33",
+    "Abilities.php": "sha256:2c7ea8d8fd0eae329ad9d3249427b40bd78c01bc689e06f730005508bea35fea",
     "Ability_Provider_Registry.php": "sha256:fd37d499af3bfb20355735f00b47208eb9b7b0f36e348439fb44b1df551d1354",
     "Admin_Managed_Document_Service.php": "sha256:a904b5a073b5bc85592abff1dd0c4965006c9f3e8fec86e5152b5422460bc4b9",
     "Audit_Logger.php": "sha256:401e07835b31f855d8674075801007c4da6a4c22b906e468270b7cf18478424f",
@@ -9,10 +9,11 @@
     "Block_Tree_Service.php": "sha256:266bed94aae69b48ee8d86b924ab679815e25f0a9ed36bdc4a37bc47734d1dee",
     "Blueprint_Migration_Service.php": "sha256:d8e69715701c1d2f06dd5a7a6d8ce215710783705eaa1009deef9da18b25ca5f",
     "Bulk_Blueprint_Migration_Service.php": "sha256:88f9d34258a7e9c44943129cf50ac1cc2037071736a7abde2ca0dea0ebd2226c",
-    "Config_Repository.php": "sha256:5ae44e6d4a9e09f0612d48b80295369a9c19ee9d07b1ce27e634afca4c0a4f1f",
+    "Config_Repository.php": "sha256:e9a7dd641f9fe6c63b6158adbfc72aa96220be3e678ba798920410adf99e7de1",
     "Content_Field_Materializer.php": "sha256:b06d7d8280d70d68ab5b37d23c599e53546a4815086cb2054e6974b967dd3860",
     "Content_Language_Validator.php": "sha256:f983e1f0eb9ecee37016a9aeaed84e9c7af74c76f4a5d557c2ac6779ef0ae63e",
     "Content_Proposal_Service.php": "sha256:1d9df86a8b7304485951cbdd95f7ac56553ee051b79917e97322a6976b7fe7a2",
+    "Design_Context_Response.php": "sha256:320a975bb3fbc65fea55cbde8eef1c48d448df97b9bcd1f072e7ce80dde5bd6e",
     "Draft_Service.php": "sha256:5a368d30148a46f13eebb71fe4ae55e44461d98aa549c2f806158fb6c212c6a7",
     "Editorial_Field_Validator.php": "sha256:0cbd3dc6a7b47c067cc07bd8e5fec3871296947b38e89af6089e6e4b82009911",
     "Excerpt_Policy.php": "sha256:eb061a192291b68e9b25c14361ad880a8fd6e2d75cf65892137ebd1bf758f5d9",

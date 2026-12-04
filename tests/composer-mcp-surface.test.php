@@ -183,8 +183,8 @@ namespace {
 		throw new RuntimeException( 'Composer MCP admitted a malformed external Ability name.' );
 	}
 	$server_version = (string) ( $adapter->arguments[5] ?? '' );
-	if ( ! str_contains( $server_version, '+surface.proposal-approval.1' ) ) {
-		throw new RuntimeException( 'Composer MCP server version is missing the update-proposal approval cachebuster.' );
+	if ( ! str_contains( $server_version, '+surface.proposal-approval.2' ) ) {
+		throw new RuntimeException( 'Composer MCP server version is missing the current tool discovery surface revision.' );
 	}
 
 	$GLOBALS['composer_mcp_abilities_action_state'] = 'before';

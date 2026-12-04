@@ -6,6 +6,7 @@ final class McpSecuritySettings {
 	public const OPTION = 'smartcloud_composer_mcp_security';
 	public const ROLES  = array( 'reader', 'contributor', 'publisher', 'site-builder' );
 	public const RESOURCE_SCOPE_NAMES = array( 'read', 'draft', 'propose', 'publish.request', 'site.build' );
+	public const UNKNOWN_CLIENT_POLICIES = array( 'deny', 'reader', 'human-role' );
 	// Operation grants reuse the deployed OAuth scopes as an independent boundary.
 	public const PERMISSIONS = array(
 		'content.read' => 'read', 'content.draft' => 'draft', 'content.propose' => 'propose', 'content.publish' => 'publish.request',
@@ -97,7 +98,10 @@ final class McpSecuritySettings {
 		$resource_scopes = $this->resource_bound_scopes( $settings );
 		$access_ready = 'none' !== $identity['source']
 			&& ! empty( $settings['group_roles'] )
-			&& ( ! empty( $settings['clients'] ) || 'human-role' === $settings['unknown_client_policy'] )
+			&& ( 'deny' !== $settings['unknown_client_policy'] || ! empty( array_filter(
+				$settings['clients'],
+				static fn( array $client ): bool => in_array( $client['scope_mode'], array( 'token', 'allowlist' ), true )
+			) ) )
 			&& ( ! $settings['enforce_scopes'] || ! empty( $resource_scopes ) );
 		return array(
 			'identity_configured' => 'none' !== $identity['source'],
@@ -124,6 +128,7 @@ final class McpSecuritySettings {
 	public function normalize( array $value ): array {
 		$identity = is_array( $value['identity_provider'] ?? null ) ? $value['identity_provider'] : array();
 		$manual   = is_array( $identity['manual'] ?? null ) ? $identity['manual'] : array();
+		$resource = $this->resource_uri( $value['oauth_resource_uri'] ?? '' );
 		$profiles = array();
 		foreach ( (array) ( $value['profiles'] ?? array() ) as $id => $profile ) {
 			if ( count( $profiles ) >= 32 ) { break; }
@@ -154,8 +159,7 @@ final class McpSecuritySettings {
 				'label'        => substr( sanitize_text_field( (string) ( $client['label'] ?? $client_id ) ), 0, 160 ),
 				'client_id'    => $client_id,
 				'role_ceiling' => $role,
-				'scopes'       => $this->string_list( $client['scopes'] ?? array(), 32, 128 ),
-			);
+			) + $this->client_scope_policy( $client, $resource );
 		}
 		return array(
 			'identity_provider' => array(
@@ -169,12 +173,46 @@ final class McpSecuritySettings {
 			'group_roles'          => $groups,
 			'profiles'             => $profiles,
 			'clients'              => $clients,
-			'oauth_resource_uri'   => $this->resource_uri( $value['oauth_resource_uri'] ?? '' ),
+			'oauth_resource_uri'   => $resource,
 			'enforce_scopes'       => true === ( $value['enforce_scopes'] ?? false ),
 			'restrict_cross_author_proposals' => true === ( $value['restrict_cross_author_proposals'] ?? false ),
-			'unknown_client_policy'=> in_array( (string) ( $value['unknown_client_policy'] ?? '' ), array( 'human-role', 'reader' ), true ) ? 'human-role' : 'deny',
+			'unknown_client_policy'=> in_array( $value['unknown_client_policy'] ?? null, self::UNKNOWN_CLIENT_POLICIES, true ) ? $value['unknown_client_policy'] : 'deny',
 			'approval_ttl_seconds' => min( 3600, max( 120, (int) ( $value['approval_ttl_seconds'] ?? 900 ) ) ),
 		);
+	}
+
+	public static function canonical_scope( string $scope, string $resource, bool $allow_legacy_alias ): ?string {
+		foreach ( self::RESOURCE_SCOPE_NAMES as $name ) {
+			$canonical = 'composer.' . $name;
+			if ( $scope === $canonical || ( '' !== $resource && $scope === $resource . '/' . $name )
+				|| ( $allow_legacy_alias && $scope === 'composer/' . $name ) ) {
+				return $canonical;
+			}
+		}
+		return null;
+	}
+
+	private function client_scope_policy( array $client, string $resource ): array {
+		$raw_scopes = array_key_exists( 'scopes', $client ) ? $client['scopes'] : array();
+		$mode = array_key_exists( 'scope_mode', $client ) ? $client['scope_mode'] : ( array() === $raw_scopes ? 'token' : 'allowlist' );
+		$invalid = array( 'scope_mode' => 'invalid', 'scopes' => array() );
+		if ( ! is_array( $raw_scopes ) || ! array_is_list( $raw_scopes ) || count( $raw_scopes ) > 32 ) {
+			return $invalid;
+		}
+		if ( in_array( $mode, array( 'token', 'deny' ), true ) && empty( $raw_scopes ) ) {
+			return array( 'scope_mode' => $mode, 'scopes' => array() );
+		}
+		if ( 'allowlist' !== $mode || empty( $raw_scopes ) ) {
+			return $invalid;
+		}
+		$scopes = array();
+		foreach ( $raw_scopes as $scope ) {
+			// Legacy settings accepted composer/name independently of token audience binding.
+			$canonical = is_string( $scope ) ? self::canonical_scope( trim( $scope ), $resource, true ) : null;
+			if ( null === $canonical ) { return $invalid; }
+			$scopes[] = $canonical;
+		}
+		return array( 'scope_mode' => 'allowlist', 'scopes' => array_values( array_unique( $scopes ) ) );
 	}
 
 	public function resource_bound_scopes( ?array $settings = null ): array {

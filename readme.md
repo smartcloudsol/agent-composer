@@ -37,7 +37,7 @@ Composer works with standard block themes and can use a compatible subset of the
 
 Composer registers `/wp-json/mcp/smartcloud-agent-composer` after the separate WordPress MCP Adapter is installed and active. A compatible, authenticated MCP client can connect directly, or an OpenAI Connector tunnel can expose the same server to a compatible OpenAI client. The `get-rendered-preview` tool always returns structured preview data; WordPress MCP Adapter 0.6.0 or newer also preserves the MCP Apps resource MIME type and metadata needed for inline ChatGPT rendering.
 
-Use a dedicated WordPress user with the `smartcloud_agent` role. That role has governed draft-execution permissions and does not receive publishing, plugin-management, theme-management, user-management, media-upload, or unfiltered-HTML capabilities.
+For protected connections, configure Cognito group mappings and a dedicated public OAuth client in **MCP Access**. Site Builder inherits Contributor and Publisher permissions subject to the client ceiling and applicable scopes. Site-building operations always require `composer.site.build`. Media publication also requires Site Contract opt-in, while ordinary content uses human approval. For legacy Open connections, use a dedicated WordPress user with the `smartcloud_agent` role and keep the transport inside its intended access boundary.
 
 The basic flow is:
 
@@ -45,7 +45,7 @@ The basic flow is:
 2. Create or import an editable Config Set.
 3. Review Theme & providers, then configure the Site Contract and page-type Blueprints.
 4. Apply staged changes, validate the complete set, and activate it explicitly.
-5. Connect an authenticated MCP client as a dedicated `smartcloud_agent` user.
+5. Connect the MCP client using the site's configured access mode.
 6. Load the Blueprint and design context, validate the proposed block plan, create or update the draft, then call `get-rendered-preview` with the freshest concurrency tokens by default. It returns server-rendered frontend HTML without Gutenberg serialization comments. Existing and omitted Site Contract policy stays fail-closed; `design_policy.rendered_preview_policy: optional` lets an explicit user request skip preview and submit a proposal without a token, while every supplied token is still validated against the exact current revision.
 
 ## Repository layout

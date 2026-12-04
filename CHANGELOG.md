@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Enforce the Reader ceiling for unknown direct OAuth clients. Distinguish an unrestricted client scope policy from a disabled client and reject invalid scope allowlists.
+- Constrain actor filters to narrowing the authenticated role and scopes. Clear request-local identity when reauthorization fails.
+- Revalidate authentication and the WordPress authorization revision before serving a cached relay response. Dynamic authorization hooks and multisite fall back to live execution.
+- Limit request-local WordPress editing capabilities to actors with draft or proposal authority. Hide Media Library upload in MCP discovery until enabled in the active Site Contract.
+- Keep design context responses within the relay budget and make omitted sections readable by section, path and key page.
+
 ## 1.5.7 - 2026-11-10
 
 - Inspect actual published taxonomy assignments through a read-only ability with assignment fingerprints.

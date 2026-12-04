@@ -4,7 +4,7 @@ Tags: agents, gutenberg, automation, workflow, abilities
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.5.20
+Stable tag: 1.5.21
 License: MIT
 License URI: https://mit-license.org/
 
@@ -28,7 +28,7 @@ Core operation runs inside WordPress without requiring a WP Suite account, subsc
 * Gutenberg block-tree, pattern, template, post-type, language, excerpt, field, and relation validation.
 * Document and structured-record Blueprints, including registered REST-visible fields approved by the Site Contract.
 * Human-readable, ordered relation editing constrained by allowed target types, statuses, and cardinality.
-* Existing-image assignment, optional bounded Contributor raster ingestion from approved HTTPS hosts, and separately enabled Publisher-only public Media Library image upload with governed SEO metadata.
+* Existing-image assignment, optional bounded Contributor raster ingestion from approved HTTPS hosts, and separately enabled public Media Library image upload with governed SEO metadata for callers with content publication authority.
 * Short-lived preview drafts with ownership-checked cleanup.
 * Bounded, sanitized static HTML previews with optional inline MCP Apps rendering in compatible clients.
 * Redacted, tamper-evident audit events in an append-only SHA-256 hash chain.
@@ -41,7 +41,7 @@ Core operation runs inside WordPress without requiring a WP Suite account, subsc
 * Single-item and bounded bulk Blueprint migrations produce deterministic previews and separate review proposals instead of rewriting published content.
 * Optional or required WP-admin creation policy starts human-created CPT items from a validated managed Blueprint instead of an ungoverned blank document.
 * Optional fail-closed Cognito MCP access with public OAuth discovery, PKCE S256, group roles, per-client ceilings, Composer scopes, filtered tools, and redacted audit evidence.
-* Publisher-only handoff lets an authorized reviewer inspect and submit another principal's ordinary Composer-owned draft without taking edit ownership.
+* A caller with content publication authority may inspect and submit another principal's ordinary Composer-owned draft without taking edit ownership.
 * Revision-bound inline MCP App approval in compatible clients, with human-only decision controls and a WordPress-admin fallback.
 
 Documentation: https://wpsuite.io/docs/
@@ -61,7 +61,7 @@ The model never publishes agent-created content. An authorized human may approve
 3. Create or import an inactive Config Set, review its Site Contract and Blueprints, then validate and explicitly activate it.
 4. Install and activate the separate WordPress MCP Adapter if an MCP client will use Composer.
 5. For remote or multi-user MCP access, configure **MCP Access** with a Cognito User Pool, Hosted UI domain, public authorization-code plus PKCE App Client, exact client callback, external MCP resource URI, group-role mappings, client ceiling, and optional URI-bound Composer scopes. Keep protection Open until the OAuth round trip succeeds.
-   Site builder is a separate role for governed site changes. Grant it with a matching client ceiling and the composer.site.build scope when scope enforcement is enabled. It can use authorized read, draft and proposal operations but does not inherit Publisher approval or media publication authority. A Publisher/site-builder role and client-ceiling mismatch reduces access to Contributor.
+   Site Builder inherits Contributor and Publisher authority and adds governed site configuration and operations. A Publisher and Site Builder combination resolves to Publisher, regardless of which is the group role and which is the OAuth client ceiling. Site-building operations always require composer.site.build. Inherited content operations use their respective scopes when enforcement is enabled. Media upload requires explicit Site Contract opt-in, while ordinary content publication requires human approval. Theme application and rollback require a separate theme.apply grant.
 6. For the backward-compatible Open path only, create a dedicated WordPress user with the `smartcloud_agent` role and store its Application Password in the client secret store.
 
 Composer requires WordPress 6.9 or newer and PHP 8.1 or newer.
@@ -155,6 +155,10 @@ https://www.npmjs.com/package/@smart-cloud/agent-composer-core
 The distributed JavaScript and CSS are built from public `admin/src`, `blocks/src`, and `core` sources. PHP owns registration, authorization, persistence, audit, portability, and execution. The release assembler adds the shared Hub runtime, verifies the package, normalizes timestamps, and records SHA-256 checksums.
 
 == Changelog ==
+
+= 1.5.21 =
+* Harden MCP operation authorization and cache revalidation.
+* Improve discovery of the active Site Contract and theme design context.
 
 = 1.5.20 =
 * Added authorization-aware caching for tool discovery and selected reads when using WP Suite MCP Relay 1.0.3 or later.

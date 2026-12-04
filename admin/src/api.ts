@@ -35,7 +35,7 @@ export interface McpSecurityStatus {
   oauth_resource_uri: string;
   audience_validation: boolean;
   resource_bound_scopes: string[];
-  unknown_client_policy: "deny" | "human-role";
+  unknown_client_policy: "deny" | "reader" | "human-role";
   approval_ttl_seconds: number;
 }
 
@@ -43,11 +43,17 @@ export interface McpSecuritySettings {
   identity_provider: { provider: "amazon-cognito"; prefer_manual: boolean; manual: { region: string; user_pool_id: string } };
   group_roles: Record<string, string>;
   profiles?: Record<string, { label: string; permissions: string[] }>;
-  clients: Array<{ label: string; client_id: string; role_ceiling: string; scopes: string[] }>;
+  clients: Array<{
+    label: string;
+    client_id: string;
+    role_ceiling: string;
+    scope_mode: "token" | "allowlist" | "deny" | "invalid";
+    scopes: string[];
+  }>;
   oauth_resource_uri: string;
   enforce_scopes: boolean;
   restrict_cross_author_proposals?: boolean;
-  unknown_client_policy: "deny" | "human-role";
+  unknown_client_policy: "deny" | "reader" | "human-role";
   approval_ttl_seconds: number;
 }
 

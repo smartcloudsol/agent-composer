@@ -127,6 +127,13 @@ namespace {
 	$options[\SmartCloud\AgentComposer\Security\McpSecuritySettings::OPTION]['group_roles'] = array( 'admin' => 'site-builder' );
 	$builder_scopes = array_merge( $bound_scopes, array( 'https://tunnel-service.example.test/v1/mcp/tunnel_example/site.build' ) );
 	discovery_assert($builder_scopes === $bound_controller->protected_resource_metadata()['scopes_supported'], 'Only sites with a Site Builder mapping advertise the site.build scope.');
+	$options[\SmartCloud\AgentComposer\Security\McpSecuritySettings::OPTION]['enforce_scopes'] = false;
+	$options[\SmartCloud\AgentComposer\Security\McpSecuritySettings::OPTION]['group_roles'] = array('designers' => 'custom-designer');
+	$options[\SmartCloud\AgentComposer\Security\McpSecuritySettings::OPTION]['profiles'] = array(
+		'custom-designer' => array('label' => 'Designer', 'permissions' => array('content.read', 'theme.candidate')),
+	);
+	discovery_assert(array('openid', $bound_resource['resource'] . '/read', $bound_resource['resource'] . '/site.build') ===
+		$bound_controller->protected_resource_metadata()['scopes_supported'], 'Custom operations must advertise only the scopes required by the configured role even with legacy editorial scope enforcement off.');
 
 	$response = new WP_REST_Response(401);
 	$controller->add_authentication_challenge($response, null, new WP_REST_Request());

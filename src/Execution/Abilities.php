@@ -311,8 +311,8 @@ final class Abilities {
 		$this->register_ability(
 			'get-design-context',
 			'Get design context',
-			'Returns the active theme identity, merged theme.json settings/styles, available page types, and design policy.',
-			$this->empty_schema(),
+			'Returns the active theme, settings, styles, page types and design policy. If design_context.omitted_sections is present, ask for a section by name. When a section returns keys and next_offset, use path to read one child or offset to list further keys.',
+			Design_Context_Response::input_schema(),
 			array( $this, 'get_design_context' ),
 			true
 		);
@@ -391,7 +391,7 @@ final class Abilities {
 		$this->register_ability(
 			'upload-media-asset',
 			'Upload public media asset',
-			'Publisher-only publication of one image into the WordPress Media Library. Supply exactly one bounded base64 payload or safe public HTTPS source, plus a meaningful SEO filename slug, title, accessible alternative-text decision, stable idempotency key, and explicit publication and rights confirmations. The returned attachment may then be selected through the normal Composer media and draft tools. Contributors cannot discover or call this ability.',
+			'Requires content publication authority and Site Contract opt-in to publish one image into the WordPress Media Library. Supply exactly one bounded base64 payload or safe public HTTPS source, plus a meaningful SEO filename slug, title, accessible alternative-text decision, stable idempotency key, and explicit publication and rights confirmations. The returned attachment may then be selected through the normal Composer media and draft tools. Contributors cannot discover or call this ability.',
 			$this->publisher_media_upload_schema(),
 			array( $this, 'upload_media_asset' ),
 			false,
@@ -691,7 +691,7 @@ final class Abilities {
 			$this->register_ability(
 				'inspect-publishable-draft',
 				'Inspect draft for publication',
-				'Use this tool, not inspect-content-item, whenever a protected Publisher reviews an ordinary Composer-owned draft for publication, especially when another principal created or owns it. This Publisher-only inspection preserves assignment and returns the exact current content, validation, modified_gmt, and revision. It never adopts, edits, or publishes the draft.',
+				'Use this tool, not inspect-content-item, whenever a protected caller with content publication authority reviews an ordinary Composer-owned draft for publication, especially when another principal created or owns it. This Publisher-only inspection preserves assignment and returns the exact current content, validation, modified_gmt, and revision. It never adopts, edits, or publishes the draft.',
 				$this->post_id_schema(),
 				array( $this, 'inspect_publishable_draft' ),
 				true
@@ -699,7 +699,7 @@ final class Abilities {
 			$this->register_ability(
 				'request-publish',
 				'Request human publication approval',
-				'Publisher-only request for a short-lived human review of an ordinary Composer-owned draft, including one assigned to another principal. A post_id is sufficient: Composer validates and locks the exact current revision atomically. If inspect-publishable-draft already returned expected_modified_gmt and expected_revision, pass both for an additional optimistic-concurrency check; never use inspect-content-item for a cross-principal publication handoff. This request never publishes content. The protected inline approval app is displayed in MCP Apps-capable clients, and the model cannot invoke its decision tool.',
+				'Requires content publication authority to request a short-lived human review of an ordinary Composer-owned draft, including one assigned to another principal. A post_id is sufficient: Composer validates and locks the exact current revision atomically. If inspect-publishable-draft already returned expected_modified_gmt and expected_revision, pass both for an additional optimistic-concurrency check; never use inspect-content-item for a cross-principal publication handoff. This request never publishes content. The protected inline approval app is displayed in MCP Apps-capable clients, and the model cannot invoke its decision tool.',
 				$this->publish_request_schema(),
 				array( $this, 'request_publish' ),
 				false,
@@ -720,7 +720,7 @@ final class Abilities {
 			$this->register_ability(
 				'request-proposal-approval',
 				'Request human update-proposal approval',
-				'Publisher-only request for a short-lived human review of a submitted published-content update proposal. A proposal_id is sufficient; Composer locks its exact revision and WordPress-rendered HTML preview. The protected inline app lets the human approve the merge, request changes, or reject. This request never merges content, and the model cannot invoke the decision tool.',
+				'Requires content publication authority to request a short-lived human review of a submitted published-content update proposal. A proposal_id is sufficient; Composer locks its exact revision and WordPress-rendered HTML preview. The protected inline app lets the human approve the merge, request changes, or reject. This request never merges content, and the model cannot invoke the decision tool.',
 				$this->proposal_approval_request_schema(),
 				array( $this, 'request_proposal_approval' ),
 				false,
@@ -796,7 +796,7 @@ final class Abilities {
 	}
 
 	public function get_design_context( array $input = array() ): array|\WP_Error {
-		return $this->execute( 'get-design-context', $input, fn() => $this->config->get_theme_context() );
+		return $this->execute( 'get-design-context', $input, fn() => Design_Context_Response::project( $this->config->get_theme_context(), $input ) );
 	}
 
 	public function get_runtime_capabilities( array $input = array() ): array|\WP_Error {

@@ -228,10 +228,34 @@ final class OAuthDiscoveryController {
 		// resource and Composer is configured to enforce them.
 		$settings = $this->settings->get();
 		$scopes = array( 'openid' );
+		$bound = $this->settings->resource_bound_scopes( $settings );
 		if ( true === $settings['enforce_scopes'] ) {
-			$scopes = array_merge( $scopes, $this->settings->resource_bound_scopes( $settings ) );
+			return array_merge( $scopes, $bound );
 		}
-		return $scopes;
+		// Custom grants and Site Builder operations are scoped independently
+		// of the legacy switch for the built-in editorial roles.
+		$roles = $settings['group_roles'];
+		$mandatory = in_array( 'site-builder', $roles, true ) ? array( 'site.build' ) : array();
+		$profiles = $settings['profiles'];
+		foreach ( $roles as $role ) {
+			foreach ( $profiles[ $role ]['permissions'] ?? array() as $permission ) {
+				$mandatory[] = McpSecuritySettings::PERMISSIONS[ $permission ];
+			}
+		}
+		foreach ( $settings['clients'] as $client ) {
+			foreach ( $profiles[ $client['role_ceiling'] ]['permissions'] ?? array() as $permission ) {
+				foreach ( $roles as $role ) {
+					if ( in_array( $permission, McpSecuritySettings::role_permissions( $role, $profiles ), true ) ) {
+						$mandatory[] = McpSecuritySettings::PERMISSIONS[ $permission ];
+						break;
+					}
+				}
+			}
+		}
+		return array_merge( $scopes, array_values( array_intersect( $bound, array_map(
+			static fn( string $name ): string => $settings['oauth_resource_uri'] . '/' . $name,
+			array_unique( $mandatory )
+		) ) ) );
 	}
 
 	private function resource_uri(): string {

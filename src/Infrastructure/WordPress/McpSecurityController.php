@@ -50,6 +50,17 @@ final class McpSecurityController {
 			$value['restrict_cross_author_proposals'] = $restriction;
 		}
 		$normalized = $this->settings->normalize( $value );
+		foreach ( $normalized['clients'] as $client ) {
+			if ( 'invalid' === $client['scope_mode'] ) {
+				return new WP_REST_Response(
+					array(
+						'code' => 'smartcloud_composer_client_scope_policy_invalid',
+						'message' => __( 'Review the OAuth client scope policy in MCP Access. A scope allowlist must contain at least one valid Composer scope. Other modes require an empty list.', 'smartcloud-agent-composer' ),
+					),
+					400
+				);
+			}
+		}
 		$referenced_roles = array_values( (array) ( $value['group_roles'] ?? array() ) );
 		foreach ( (array) ( $value['clients'] ?? array() ) as $client ) {
 			if ( is_array( $client ) ) { $referenced_roles[] = $client['role_ceiling'] ?? ''; }

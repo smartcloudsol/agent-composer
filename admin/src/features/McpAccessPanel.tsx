@@ -172,9 +172,10 @@ export function McpAccessPanel({ showDocs }: Pick<SectionProps, "showDocs">) {
       <Title order={3}>{__("Cognito groups", TEXT_DOMAIN)}</Title>
       <Text size="sm" c="dimmed">{__("These group mappings apply to both the WordPress endpoint and the WP Suite relay for this backend profile. Enter the exact, case-sensitive Cognito group name. Each OAuth client row can limit the resulting role and scopes.", TEXT_DOMAIN)}</Text>
       <List size="sm" withPadding spacing={2}>
-        <List.Item>{__("Reader can inspect Composer configuration and content but cannot create drafts.", TEXT_DOMAIN)}</List.Item>
+        <List.Item>{__("Reader can inspect the published contract and allowed content. Drafts and site configuration changes require additional authority.", TEXT_DOMAIN)}</List.Item>
         <List.Item>{__("Contributor can create governed drafts and update proposals for published content allowed by the Site Contract and Blueprint.", TEXT_DOMAIN)}</List.Item>
         <List.Item>{__("Publisher can additionally request human publication approval, but can never publish directly.", TEXT_DOMAIN)}</List.Item>
+        <List.Item>{__("Site Builder inherits Contributor and Publisher permissions and adds governed site operations. The OAuth client can lower this ceiling.", TEXT_DOMAIN)}</List.Item>
       </List>
       {groupRows.map((row) => <Group key={row.id} align="end" wrap="nowrap">
         <TextInput style={{ flex: 1 }} label={__("Cognito group name", TEXT_DOMAIN)} description={__("Exact value, for example registered or content-editors.", TEXT_DOMAIN)} placeholder="registered" value={row.group} onChange={(event) => updateGroupRows(groupRows.map((item) => item.id === row.id ? { ...item, group: event.currentTarget.value } : item))} />
@@ -200,7 +201,24 @@ export function McpAccessPanel({ showDocs }: Pick<SectionProps, "showDocs">) {
         <Group grow><TextInput label={__("Client name", TEXT_DOMAIN)} description={__("A local human-readable label, for example ChatGPT — staging. It is not sent to Cognito.", TEXT_DOMAIN)} placeholder={__("ChatGPT — staging", TEXT_DOMAIN)} value={client.label} onChange={(event) => { const clients = [...settings.clients]; clients[index] = { ...client, label: event.currentTarget.value }; update({ ...settings, clients }); }} />
           <TextInput label={__("Cognito App Client ID", TEXT_DOMAIN)} description={__("Paste the generated ID from Cognito. Do not enter a client secret here.", TEXT_DOMAIN)} placeholder="1example23456789" value={client.client_id} onChange={(event) => { const clients = [...settings.clients]; clients[index] = { ...client, client_id: event.currentTarget.value }; update({ ...settings, clients }); }} /></Group>
         <Group align="end"><Select style={{ flex: 1 }} label={__("Maximum role", TEXT_DOMAIN)} description={__("Each operation must be in this role and allowed by the person's group and token scope.", TEXT_DOMAIN)} data={roleOptions} value={client.role_ceiling} onChange={(value) => { const clients = [...settings.clients]; clients[index] = { ...client, role_ceiling: value || "reader" }; update({ ...settings, clients }); }} />
-          <TagsInput
+          <Select
+            style={{ flex: 1 }}
+            label={__("OAuth client scope policy", TEXT_DOMAIN)}
+            data={[
+              { value: "token", label: __("Use token scopes", TEXT_DOMAIN) },
+              { value: "allowlist", label: __("Limit to selected scopes", TEXT_DOMAIN) },
+              { value: "deny", label: __("Disable this client", TEXT_DOMAIN) },
+            ]}
+            value={client.scope_mode === "invalid" ? null : client.scope_mode}
+            error={client.scope_mode === "invalid" ? __("Invalid saved policy. Select a scope policy to restore access.", TEXT_DOMAIN) : undefined}
+            onChange={(value) => {
+              if (value !== "token" && value !== "allowlist" && value !== "deny") return;
+              const clients = [...settings.clients];
+              clients[index] = { ...client, scope_mode: value, scopes: value === "allowlist" ? client.scopes : [] };
+              update({ ...settings, clients });
+            }}
+          />
+          {client.scope_mode === "allowlist" && <TagsInput
             style={{ flex: 2 }}
             label={__("Allowed Composer scopes", TEXT_DOMAIN)}
             description={__("Choose Composer scopes, or paste several separated by spaces or commas.", TEXT_DOMAIN)}
@@ -213,11 +231,21 @@ export function McpAccessPanel({ showDocs }: Pick<SectionProps, "showDocs">) {
               clients[index] = { ...client, scopes };
               update({ ...settings, clients });
             }}
-          />
+          />}
           <Button variant="subtle" color="red" onClick={() => update({ ...settings, clients: settings.clients.filter((_, item) => item !== index) })}><IconTrash size={16} /></Button></Group>
       </Stack></Card>)}
-      <Button variant="default" leftSection={<IconPlus size={16} />} onClick={() => update({ ...settings, clients: [...settings.clients, { label: "", client_id: "", role_ceiling: "reader", scopes: [] }] })}>{__("Add OAuth client", TEXT_DOMAIN)}</Button>
-      <Select label={__("Unknown OAuth clients", TEXT_DOMAIN)} description={__("Deny is recommended: a token from the right User Pool is still rejected unless its client_id is listed above. The alternative removes the per-client safety ceiling and trusts only the user's mapped group role.", TEXT_DOMAIN)} data={[{ value: "deny", label: __("Deny unknown clients", TEXT_DOMAIN) }, { value: "human-role", label: __("Allow with human role", TEXT_DOMAIN) }]} value={settings.unknown_client_policy} onChange={(value) => update({ ...settings, unknown_client_policy: value === "human-role" ? "human-role" : "deny" })} />
+      <Button variant="default" leftSection={<IconPlus size={16} />} onClick={() => update({ ...settings, clients: [...settings.clients, { label: "", client_id: "", role_ceiling: "reader", scope_mode: "token", scopes: [] }] })}>{__("Add OAuth client", TEXT_DOMAIN)}</Button>
+      <Select
+        label={__("Unknown OAuth clients", TEXT_DOMAIN)}
+        description={__("This policy applies only to the direct WordPress endpoint. The relay always requires a listed OAuth client.", TEXT_DOMAIN)}
+        data={[
+          { value: "deny", label: __("Deny unknown clients (recommended)", TEXT_DOMAIN) },
+          { value: "reader", label: __("Limit unknown clients to Reader", TEXT_DOMAIN) },
+          { value: "human-role", label: __("Use the mapped human role", TEXT_DOMAIN) },
+        ]}
+        value={settings.unknown_client_policy}
+        onChange={(value) => update({ ...settings, unknown_client_policy: value === "human-role" || value === "reader" ? value : "deny" })}
+      />
       <Switch label={__("Enforce Composer OAuth scopes", TEXT_DOMAIN)} description={__("Applies to both the WordPress endpoint and the WP Suite relay. Each request uses the resource URI for its connection and the scopes allowed for its app client.", TEXT_DOMAIN)} checked={settings.enforce_scopes} onChange={(event) => update({ ...settings, enforce_scopes: event.currentTarget.checked })} />
       <Text size="xs" c="dimmed">{__("Group role and client ceiling remain mandatory. Scope enforcement adds another least-privilege boundary; it does not replace either one.", TEXT_DOMAIN)}</Text>
     </Stack></Card>

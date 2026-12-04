@@ -8,6 +8,7 @@ use SmartCloud\AgentComposer\Security\McpAccessGuard;
 final class RelayAuthorization {
 	public const HEADER = 'x-wpsuite-relay-proof';
 	public const NAMESPACE = 'wpsuite-mcp/v1';
+	private const CACHE_REAUTHORIZATION_HEADER = 'x-wpsuite-mcp-cache-reauthorization';
 
 	public function __construct( private readonly McpAccessGuard $guard ) {}
 
@@ -24,16 +25,34 @@ final class RelayAuthorization {
 			'methods'             => 'POST',
 			'permission_callback' => array( $this, 'adapter_permission' ),
 			'callback'            => function ( \WP_REST_Request $request ): \WP_REST_Response {
-				$revision = RelayCacheRevision::may_attest() ? RelayCacheRevision::current() : null;
+				$revision = '1' === $request->get_header( self::CACHE_REAUTHORIZATION_HEADER ) && RelayCacheRevision::may_attest()
+					? RelayCacheRevision::current() : null;
 				$local = new \WP_REST_Request( 'POST', '/mcp/' . ComposerMcpServer::SERVER_ID );
 				$local->set_body( $request->get_body() );
 				foreach ( $request->get_headers() as $name => $values ) {
 					$local->set_header( $name, $values );
 				}
 				$response = rest_do_request( $local );
-				if ( null !== $revision && $revision === RelayCacheRevision::current() ) {
+				if ( null !== $revision && RelayCacheRevision::may_attest() && $revision === RelayCacheRevision::current() ) {
 					$response->header( RelayCacheRevision::HEADER, $revision );
+					$response->header( self::CACHE_REAUTHORIZATION_HEADER, '1' );
 				}
+				return $response;
+			},
+		) );
+
+		register_rest_route( self::NAMESPACE, '/cache-authorize', array(
+			'methods'             => 'POST',
+			'permission_callback' => array( $this, 'adapter_permission' ),
+			'callback'            => function ( \WP_REST_Request $request ): \WP_REST_Response {
+				$message = $request->get_json_params();
+				$method = is_array( $message ) ? ( $message['method'] ?? '' ) : '';
+				$name = $message['params']['name'] ?? null;
+				$allowed = 'tools/list' === $method || ( 'tools/call' === $method && is_string( $name ) &&
+					true === $this->guard->authorize_ability( $name ) );
+				$revision = $allowed && RelayCacheRevision::may_attest() ? RelayCacheRevision::current() : null;
+				$response = new \WP_REST_Response( array( 'allowed' => null !== $revision ) );
+				if ( null !== $revision ) { $response->header( RelayCacheRevision::HEADER, $revision ); }
 				return $response;
 			},
 		) );

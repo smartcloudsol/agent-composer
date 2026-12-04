@@ -2,6 +2,10 @@
 
 Full upgrade guidance retained when the WordPress.org summary exceeds its 300-character limit. Read the matching version before updating an older installation.
 
+## MCP access hardening
+
+The legacy empty scope allowlist still follows the access token. Review invalid saved scope policies in MCP Access before reconnecting those clients. Review **Unknown OAuth clients** if a previous release saved a Reader selection as **Use the mapped human role**. For rollback to an older Composer build, remove individually disabled clients from the old policy and verify that unknown clients are denied before reconnecting.
+
 ## 1.3.8
 
 Partial native saves now enforce the same title, excerpt, SEO description, language, and document rules as agent edits. Review and correct invalid existing editorial metadata before editing; omitting content no longer bypasses validation or the published proposal gate. Native consumer plugins can use the shared validators without granting agents additional permissions.
