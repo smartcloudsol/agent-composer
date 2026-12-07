@@ -1,6 +1,6 @@
 {
   "name": "smartcloud-agent-composer-source",
-  "version": "1.5.21",
+  "version": "1.5.23",
   "private": true,
   "workspaces": [
     "core",
