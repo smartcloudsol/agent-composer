@@ -39,30 +39,6 @@ export interface McpSecurityStatus {
   approval_ttl_seconds: number;
 }
 
-export interface McpSecuritySettings {
-  identity_provider: { provider: "amazon-cognito"; prefer_manual: boolean; manual: { region: string; user_pool_id: string } };
-  group_roles: Record<string, string>;
-  profiles?: Record<string, { label: string; permissions: string[] }>;
-  clients: Array<{
-    label: string;
-    client_id: string;
-    role_ceiling: string;
-    scope_mode: "token" | "allowlist" | "deny" | "invalid";
-    scopes: string[];
-  }>;
-  oauth_resource_uri: string;
-  enforce_scopes: boolean;
-  restrict_cross_author_proposals?: boolean;
-  unknown_client_policy: "deny" | "reader" | "human-role";
-  approval_ttl_seconds: number;
-}
-
-export interface McpAccessConfiguration {
-  settings: McpSecuritySettings;
-  status: McpSecurityStatus;
-  invariants: { direct_agent_publish: false; human_confirmation_required: true; can_manage_proposal_restriction?: boolean; supported_roles: string[]; supported_scopes: string[]; operation_permissions?: Record<string, string>; role_templates?: Record<string, string[]> };
-}
-
 export interface ConfigEntity {
   id: number;
   key: string;
@@ -232,11 +208,6 @@ const root = "/smartcloud-agent-composer/v1";
 export const loadComposerStatus = (): Promise<ComposerRuntimeStatus> =>
   apiFetch<ComposerRuntimeStatus>({ path: `${root}/status` });
 
-export const loadMcpAccess = (): Promise<McpAccessConfiguration> =>
-  apiFetch<McpAccessConfiguration>({ path: `${root}/mcp-access` });
-
-export const saveMcpAccess = (settings: McpSecuritySettings): Promise<McpAccessConfiguration> =>
-  apiFetch<McpAccessConfiguration>({ path: `${root}/mcp-access`, method: "POST", data: settings });
 
 export const listConfigSets = (): Promise<ConfigSetList> =>
   apiFetch<ConfigSetList>({ path: `${root}/config-sets` });

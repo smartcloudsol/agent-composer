@@ -228,7 +228,7 @@ function SectionContent(props: SectionProps) {
   if (props.section === "configuration") return <ConfigSetsPanel {...props} />;
   if (props.section === "blueprints") return <ConfigurationBlueprintsPanel key={props.selectedId} {...props} />;
   if (props.section === "proposals") return <ContentProposalsPanel showDocs={props.showDocs} />;
-  if (props.section === "mcp-access") return <McpAccessPanel showDocs={props.showDocs} />;
+  if (props.section === "mcp-access") return <McpAccessPanel />;
   if (props.section === "providers") return <DiscoveryPanel {...props} />;
   if (props.section === "audit") return <AuditPanel {...props} />;
   return <OverviewPanel {...props} />;

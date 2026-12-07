@@ -39,6 +39,9 @@ namespace {
 	}
 
 	require_once dirname(__DIR__) . '/src/Integration/Mcp/ComposerMcpServer.php';
+	if ( ! defined( 'ABSPATH' ) ) {
+		define( 'ABSPATH', dirname( __DIR__ ) . '/' );
+	}
 	require_once dirname(__DIR__) . '/src/Security/McpSecuritySettings.php';
 	require_once dirname(__DIR__) . '/src/Infrastructure/WordPress/OAuthDiscoveryController.php';
 
@@ -135,6 +138,9 @@ namespace {
 	discovery_assert(array('openid', $bound_resource['resource'] . '/read', $bound_resource['resource'] . '/site.build') ===
 		$bound_controller->protected_resource_metadata()['scopes_supported'], 'Custom operations must advertise only the scopes required by the configured role even with legacy editorial scope enforcement off.');
 
+	$options[\SmartCloud\AgentComposer\Security\McpSecuritySettings::OPTION] = array( 'enforce_scopes' => true );
+	$relay_only = $bound_controller->protected_resource_metadata();
+	discovery_assert(is_wp_error($relay_only) && 'smartcloud_composer_direct_oauth_resource_required' === $relay_only->get_error_code(), 'Relay-only scope configuration must not advertise direct OAuth.');
 	$response = new WP_REST_Response(401);
 	$controller->add_authentication_challenge($response, null, new WP_REST_Request());
 	discovery_assert(str_contains($response->headers['WWW-Authenticate'] ?? '', 'oauth-protected-resource'), 'A protected MCP 401 response must advertise its resource metadata.');

@@ -92,9 +92,11 @@ final class McpSecurityController {
 				400
 			);
 		}
-		if ( $normalized['enforce_scopes'] && '' === $normalized['oauth_resource_uri'] ) {
+		$requested_resource = $value['oauth_resource_uri'] ?? '';
+		if ( $normalized['enforce_scopes'] && '' === $normalized['oauth_resource_uri'] &&
+			( ! is_string( $requested_resource ) || '' !== trim( $requested_resource ) ) ) {
 			return new WP_REST_Response(
-				array( 'code' => 'smartcloud_composer_oauth_resource_required', 'message' => 'External MCP resource URI is required when Composer OAuth scope enforcement is enabled.' ),
+				array( 'code' => 'smartcloud_composer_oauth_resource_invalid', 'message' => 'Enter a valid HTTPS resource URI for direct WordPress MCP.' ),
 				400
 			);
 		}
@@ -122,6 +124,7 @@ final class McpSecurityController {
 				'direct_agent_publish'       => false,
 				'human_confirmation_required'=> true,
 				'can_manage_proposal_restriction' => current_user_can( 'manage_options' ),
+				'relay_scope_without_direct_resource' => true,
 				'supported_roles'            => McpSecuritySettings::ROLES,
 				'supported_scopes'           => array_map( static fn( string $scope ): string => 'composer.' . $scope, McpSecuritySettings::RESOURCE_SCOPE_NAMES ),
 				'operation_permissions'     => McpSecuritySettings::PERMISSIONS,

@@ -12,6 +12,9 @@ function wp_parse_url(string $url): mixed { return parse_url($url); }
 function apply_filters(string $name, mixed $value, mixed ...$args): mixed { return $value; }
 function do_action(string $name, mixed ...$args): void {}
 function check(bool $value, string $message): void { if (!$value) { throw new RuntimeException($message); } }
+if ( ! defined( 'ABSPATH' ) ) {
+	define( 'ABSPATH', dirname( __DIR__ ) . '/' );
+}
 require __DIR__ . '/../src/Security/McpSecuritySettings.php';
 require __DIR__ . '/../src/Security/DeploymentCandidate.php';
 use SmartCloud\AgentComposer\Security\McpSecuritySettings;

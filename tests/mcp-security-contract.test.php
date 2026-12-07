@@ -73,6 +73,9 @@ namespace {
 	require_once dirname(__DIR__) . '/src/Integration/Mcp/ComposerMcpServer.php';
 	require_once dirname(__DIR__) . '/src/Security/ActorContext.php';
 	require_once dirname(__DIR__) . '/src/Security/ActorIdentity.php';
+	if ( ! defined( 'ABSPATH' ) ) {
+		define( 'ABSPATH', dirname( __DIR__ ) . '/' );
+	}
 	require_once dirname(__DIR__) . '/src/Security/McpSecuritySettings.php';
 	require_once dirname(__DIR__) . '/src/Security/CognitoJwtValidator.php';
 	require_once dirname(__DIR__) . '/src/Security/McpAccessGuard.php';
@@ -202,6 +205,15 @@ namespace {
 	$response = $rest->save(new WP_REST_Request($invalid_save));
 	security_assert(400 === $response->status && 'smartcloud_composer_client_scope_policy_invalid' === $response->data['code'], 'Invalid admin scope policy must be rejected before persistence.');
 	security_assert($settings->get() === $normalized, 'An invalid scope policy must leave the saved configuration intact.');
+	$relay_only = array_replace($normalized, array('enforce_scopes' => true, 'oauth_resource_uri' => ''));
+	$settings->save($relay_only);
+	$response = $rest->get(new WP_REST_Request(array()));
+	security_assert(200 === $response->status && $response->data['invariants']['relay_scope_without_direct_resource'] &&
+		'' === $response->data['settings']['oauth_resource_uri'] && $response->data['settings']['enforce_scopes'], 'The editor reports relay-only scope enforcement without a direct OAuth resource.');
+	$relay_actor = $protected->authorize_relay_claims($relay_claims + array('wpsuite_cimd_client_id' => 'https://agent.example/client.json'), $relay_audience);
+	security_assert($relay_actor instanceof \SmartCloud\AgentComposer\Security\ActorContext && $relay_actor->scopes() === array('composer.read', 'composer.draft'), 'CIMD relay authorization uses the verified relay audience when direct OAuth is disabled.');
+	$direct_denial = $protected->authenticate(null);
+	security_assert(is_wp_error($direct_denial) && 'smartcloud_composer_direct_oauth_resource_required' === $direct_denial->get_error_code(), 'Direct authentication fails closed without a resource when scopes are enforced.');
 	$designer = $normalized;
 	$designer['profiles'] = array(
 		'custom-design' => array('label' => 'Design', 'permissions' => array('theme.install', 'theme.export', 'theme.candidate', 'static-publisher.publish', 'static-publisher.read', 'commerce.read', 'unregistered.admin')),

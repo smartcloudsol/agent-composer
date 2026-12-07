@@ -18,6 +18,8 @@ final class AdminPage {
 	private string $hook_suffix = '';
 
 	public function hooks(): void {
+        add_filter( 'smartcloud_wpsuite_mcp_admin_endpoint', static fn() => current_user_can( Activation::CAP_EDIT_CONFIG )
+            ? rest_url( 'smartcloud-agent-composer/v1/mcp-access' ) : '' );
 		add_filter( 'smartcloud_wpsuite_admin_capabilities', array( $this, 'registerHubCapabilities' ) );
 		add_action( 'admin_menu', array( $this, 'menu' ), 30 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
@@ -120,6 +122,11 @@ final class AdminPage {
 				array(
 					'restRoot' => esc_url_raw( rest_url( 'smartcloud-agent-composer/v1/' ) ),
 					'nonce'    => wp_create_nonce( 'wp_rest' ),
+                    'mcpSettingsUrl' => current_user_can( Activation::CAP_EDIT_CONFIG ) ? admin_url(
+						( current_user_can( 'manage_options' )
+							? 'admin.php?page=' . SMARTCLOUD_WPSUITE_CANONICAL_SLUG . '-settings&section=mcp-access'
+							: 'index.php?page=' . SMARTCLOUD_WPSUITE_CANONICAL_SLUG . '-mcp-access' ) . '#admin-mcp-access'
+					) : '',
 					'version'  => SMARTCLOUD_COMPOSER_VERSION,
 				)
 			) . ';',

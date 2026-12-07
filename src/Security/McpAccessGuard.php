@@ -7,6 +7,7 @@ use SmartCloud\AgentComposer\Execution\Config_Repository;
 use SmartCloud\AgentComposer\Infrastructure\Persistence\AuditTable;
 use SmartCloud\AgentComposer\Infrastructure\WordPress\Activation;
 use SmartCloud\AgentComposer\Integration\Mcp\ComposerMcpServer;
+use SmartCloud\WPSuite\Hub\McpAdminPermissions;
 
 final class McpAccessGuard {
 	public const MODE_OPEN = 'OPEN';
@@ -101,6 +102,9 @@ final class McpAccessGuard {
 		$settings = $this->settings->get();
 		if ( 'none' === $identity['source'] || empty( $settings['group_roles'] ) ) {
 			return $this->error( 'security_configuration_incomplete', 'The Site Contract requires MCP authentication, but the Composer identity configuration is incomplete.', 503 );
+		}
+		if ( $settings['enforce_scopes'] && '' === $settings['oauth_resource_uri'] ) {
+			return $this->error( 'direct_oauth_resource_required', 'Configure a resource URI to enable direct WordPress MCP with scope enforcement.', 503 );
 		}
 		$authorization = $this->authorization_header( $request );
 		if ( ! preg_match( '/^Bearer\s+([^\s]+)$/i', $authorization, $match ) ) {
@@ -211,17 +215,10 @@ final class McpAccessGuard {
 		if ( $reader_ceiling ) {
 			$scopes = array_values( array_intersect( $scopes, array( 'composer.read' ) ) );
 		}
-		$grants = null;
-		if ( $custom_groups || isset( $profiles[ $client_role ] ) ) {
-			$group_grants = array();
-			foreach ( $mapped_roles as $mapped ) {
-				$group_grants = array_merge( $group_grants, McpSecuritySettings::role_permissions( $mapped, $profiles ) );
-			}
-			$client_grants = null !== $client || $reader_ceiling ? McpSecuritySettings::role_permissions( $client_role, $profiles ) : $group_grants;
-			$grants = array_values( array_filter(
-				array_unique( array_intersect( $group_grants, $client_grants ) ),
-				static fn( string $permission ): bool => in_array( 'composer.' . McpSecuritySettings::PERMISSIONS[ $permission ], $scopes, true )
-			) );
+		$grants = McpAdminPermissions::operation_grants(
+			$mapped_roles, $profiles, null !== $client || $reader_ceiling ? $client_role : null, $scopes
+		);
+		if ( null !== $grants ) {
 			$role = 'reader';
 		}
 		$issuer = (string) $claims['iss'];

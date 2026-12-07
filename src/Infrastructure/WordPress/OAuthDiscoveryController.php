@@ -82,6 +82,14 @@ final class OAuthDiscoveryController {
 		if ( 'none' === $identity['source'] ) {
 			return $this->identity_unresolved_error();
 		}
+		$settings = $this->settings->get();
+		if ( $settings['enforce_scopes'] && '' === $settings['oauth_resource_uri'] ) {
+			return new WP_Error(
+				'smartcloud_composer_direct_oauth_resource_required',
+				'Configure a resource URI to enable direct WordPress MCP with scope enforcement.',
+				array( 'status' => 503 )
+			);
+		}
 
 		return array(
 			'resource'                  => $this->resource_uri(),
