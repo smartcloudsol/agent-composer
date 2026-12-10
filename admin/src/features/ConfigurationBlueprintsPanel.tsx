@@ -8,6 +8,7 @@ import { SectionHeading } from "../AdminUi";
 import { formatTimestamp } from "../admin-utils";
 import GuidedEntityEditor from "../EntityEditor";
 import type { SectionProps } from "../feature-contract";
+import { queryLoopPolicy } from "../query-loop-policy";
 
 const TEXT_DOMAIN = "smartcloud-agent-composer";
 
@@ -148,12 +149,12 @@ export function ConfigurationBlueprintsPanel({ status, selectedSet, selectedId, 
 
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="sm">
         <div><Title order={3}>{`${__("Blueprints", TEXT_DOMAIN)} (${blueprints.length})`}</Title>
-          <Text size="sm" c="dimmed" mt={4}>{__("Each Blueprint defines one page type, its target, approved patterns and blocks, content rules, and excerpt policy.", TEXT_DOMAIN)}</Text></div>
+          <Text size="sm" c="dimmed" mt={4}>{__("For Query Loop, edit the Blueprint of the page that will contain the list.", TEXT_DOMAIN)}</Text></div>
         <Button leftSection={<IconPlus size={16} />} disabled={immutable} onClick={() => setAddOpened(true)}>{__("Add blueprint", TEXT_DOMAIN)}</Button>
       </Group>
 
       <>
-        <EntityTable entities={visible} immutable={immutable} selectedId={editorEntityId} status={entityStatus}
+        <EntityTable entities={visible} immutable={immutable} selectedId={editorEntityId} status={entityStatus} siteQueryLoopEnabled={queryLoopPolicy(siteContractEntity?.payload ?? {}, true).enabled === true}
           edit={(entity) => { setEditorDirty(false); setEditorEntityId(String(entity.id)); }} requestDelete={setDeleteTarget}
           undoDelete={(entity) => { setStagedDeletes((items) => { const next = new Set(items); next.delete(entityIdentity(entity)); setEntityChangesPending(Object.keys(stagedUpdates).length + stagedCreates.length + next.size > 0); return next; }); }} />
         <Card withBorder radius="md" p="xs">
@@ -174,7 +175,7 @@ export function ConfigurationBlueprintsPanel({ status, selectedSet, selectedId, 
             : __("Changes remain local to this dialog. Stage change returns them to the pending changeset; nothing is written to WordPress until Apply modifications is selected below.", TEXT_DOMAIN)}</Alert>
           <GuidedEntityEditor key={`${editorEntity.id}:${editorEntity.content_hash}`} selected={editorEntity} immutable={immutable}
             blocks={discovery?.registered_blocks || []} onDirtyChange={setEditorDirty}
-            postTypes={discovery?.registered_post_types || []} blueprints={blueprints}
+            postTypes={discovery?.registered_post_types || []} blueprints={blueprints} siteContract={siteContractEntity?.payload}
             localizationProviders={status.localization_providers || []}
             help={showDocs}
             save={(payload) => stageEditorPayload(editorEntity, payload)} />
@@ -237,29 +238,22 @@ function RequiredEntityCard({ title, description, entity, immutable, status, edi
   </Stack></Card>;
 }
 
-function EntityTable({ entities, selectedId, immutable, status, edit, requestDelete, undoDelete }: { entities: ConfigEntity[]; selectedId: string | null; immutable: boolean; status: (entity: ConfigEntity) => "added" | "modified" | "deleted" | null; edit: (entity: ConfigEntity) => void; requestDelete: (entity: ConfigEntity) => void; undoDelete: (entity: ConfigEntity) => void }) {
+function EntityTable({ entities, selectedId, immutable, status, edit, requestDelete, undoDelete, siteQueryLoopEnabled }: { entities: ConfigEntity[]; selectedId: string | null; immutable: boolean; status: (entity: ConfigEntity) => "added" | "modified" | "deleted" | null; edit: (entity: ConfigEntity) => void; requestDelete: (entity: ConfigEntity) => void; undoDelete: (entity: ConfigEntity) => void; siteQueryLoopEnabled: boolean }) {
   return <Card withBorder radius="md" p={0} style={{ height: 430, overflow: "auto" }}><Table.ScrollContainer minWidth={780}><Table striped highlightOnHover stickyHeader>
-    <Table.Thead><Table.Tr><Table.Th>{__("Entity", TEXT_DOMAIN)}</Table.Th><Table.Th>{__("Type", TEXT_DOMAIN)}</Table.Th><Table.Th>{__("Revision", TEXT_DOMAIN)}</Table.Th><Table.Th>{__("Modified", TEXT_DOMAIN)}</Table.Th><Table.Th>{__("Status", TEXT_DOMAIN)}</Table.Th><Table.Th>{__("Action", TEXT_DOMAIN)}</Table.Th></Table.Tr></Table.Thead>
+    <Table.Thead><Table.Tr><Table.Th>{__("Blueprint", TEXT_DOMAIN)}</Table.Th><Table.Th>{__("Query Loop", TEXT_DOMAIN)}</Table.Th><Table.Th>{__("Revision", TEXT_DOMAIN)}</Table.Th><Table.Th>{__("Modified", TEXT_DOMAIN)}</Table.Th><Table.Th>{__("Status", TEXT_DOMAIN)}</Table.Th><Table.Th>{__("Action", TEXT_DOMAIN)}</Table.Th></Table.Tr></Table.Thead>
     <Table.Tbody>{entities.length === 0 ? <Table.Tr><Table.Td colSpan={6}><Text c="dimmed" ta="center" py="xl">{__("This Config Set has no entities in this category.", TEXT_DOMAIN)}</Text></Table.Td></Table.Tr> : entities.map((entity) => { const staged = status(entity); return <Table.Tr key={entity.id} bg={staged === "deleted" ? "var(--mantine-color-red-light)" : String(entity.id) === selectedId ? "var(--mantine-color-blue-light)" : undefined}>
       <Table.Td><Text fw={String(entity.id) === selectedId ? 700 : 500}>{entity.label || entity.key}</Text><Code>{entity.key}</Code></Table.Td>
-      <Table.Td>{formatEntityType(entity.type)}</Table.Td><Table.Td>{entity.entity_revision || __("New", TEXT_DOMAIN)}</Table.Td><Table.Td>{formatTimestamp(entity.modified_gmt)}</Table.Td>
+      <Table.Td>{entity.payload.composition_mode === "structured-record"
+        ? __("Structured record", TEXT_DOMAIN)
+        : queryLoopPolicy(entity.payload, false).enabled !== true
+          ? __("Off", TEXT_DOMAIN)
+          : siteQueryLoopEnabled ? __("Enabled in Blueprint", TEXT_DOMAIN) : __("Site Contract is off", TEXT_DOMAIN)}</Table.Td>
+      <Table.Td>{entity.entity_revision || __("New", TEXT_DOMAIN)}</Table.Td><Table.Td>{formatTimestamp(entity.modified_gmt)}</Table.Td>
       <Table.Td><Badge color={staged === "deleted" ? "red" : staged === "added" ? "teal" : staged === "modified" ? "yellow" : entity.active ? "teal" : "gray"} variant="light">{staged === "deleted" ? __("Pending deletion", TEXT_DOMAIN) : staged === "added" ? __("Pending add", TEXT_DOMAIN) : staged === "modified" ? __("Modified", TEXT_DOMAIN) : entity.active ? __("Active", TEXT_DOMAIN) : __("Editable", TEXT_DOMAIN)}</Badge></Table.Td>
       <Table.Td><Group gap="xs" wrap="nowrap"><Button size="xs" variant={String(entity.id) === selectedId ? "filled" : "default"} leftSection={<IconEdit size={14} />} disabled={staged === "deleted"} onClick={() => edit(entity)}>{immutable ? __("View", TEXT_DOMAIN) : __("Edit", TEXT_DOMAIN)}</Button>
         {staged === "deleted" ? <Button size="xs" variant="subtle" onClick={() => undoDelete(entity)}>{__("Undo", TEXT_DOMAIN)}</Button> : <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} disabled={immutable || entity.type === "config-set"} onClick={() => requestDelete(entity)}>{__("Delete", TEXT_DOMAIN)}</Button>}</Group></Table.Td>
     </Table.Tr>; })}</Table.Tbody>
   </Table></Table.ScrollContainer></Card>;
-}
-
-function formatEntityType(type: string): string {
-  const labels: Record<string, string> = {
-    "config-set": __("Config Set", TEXT_DOMAIN),
-    "site-contract": __("Site Contract", TEXT_DOMAIN),
-    blueprint: __("Blueprint", TEXT_DOMAIN),
-    component: __("Component", TEXT_DOMAIN),
-    "style-mapping": __("Style mapping", TEXT_DOMAIN),
-    "provider-policy": __("Provider policy", TEXT_DOMAIN)
-  };
-  return labels[type] || type.replaceAll("-", " ").replace(/^./, (first) => first.toUpperCase());
 }
 
 function createEntityPayload(type: string, key: string): Record<string, unknown> {

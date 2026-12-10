@@ -10,6 +10,7 @@ export type DocTopic =
   | "blueprint-template"
   | "blueprint-patterns"
   | "blueprint-blocks"
+  | "query-loop"
   | "blueprint-safety"
   | "blueprint-layout"
   | "blueprint-content"
@@ -19,6 +20,7 @@ export type DocTopic =
   | "site-language"
   | "site-pattern-scope"
   | "site-safety"
+  | "site-media"
   | "site-brand"
   | "site-layout";
 
@@ -148,6 +150,8 @@ function EntityDocs() {
     </List>
     <Title order={3} mt="md">{__("Discovery snapshot", TEXT_DOMAIN)}</Title>
     <Text>{__("A read-only observation of the current theme and providers. Create a fresh snapshot with Rescan site; do not edit old observations.", TEXT_DOMAIN)}</Text>
+    <Title order={3} mt="md">{__("Query Loop", TEXT_DOMAIN)}</Title>
+    <Text>{__("Open Query Loop in the Site Contract and in the Blueprint of the page that will contain the list. The Blueprint table shows which page types have opted in.", TEXT_DOMAIN)}</Text>
     <Title order={3} mt="md">{__("Advanced JSON", TEXT_DOMAIN)}</Title>
     <List withPadding spacing="xs">
       <List.Item>{__("Use it only for nested fields the guided form does not expose.", TEXT_DOMAIN)}</List.Item>
@@ -225,6 +229,17 @@ function FieldDocs({ topic }: { topic: DocTopic }) {
         __("Advanced Blueprint SEO and block-extension objects also override inherited values; explicit lists replace inherited lists instead of merging by index.", TEXT_DOMAIN)
       ]
     },
+    "query-loop": {
+      title: __("Build a dynamic list with Query Loop", TEXT_DOMAIN),
+      intro: __("Composer can generate a Gutenberg Query Loop that lists published records. Enable it once in the Site Contract and on each document Blueprint that can contain a list.", TEXT_DOMAIN),
+      items: [
+        __("In Site Contract → Query Loop, enable the switch and choose the types Composer may list. Each type must be public, REST-enabled and have Discover access under Composer content access.", TEXT_DOMAIN),
+        __("In Blueprints, select the page type that will display the list. For example, to show products on a Solution page, enable the Solution Blueprint and select Product as a content type to list.", TEXT_DOMAIN),
+        __("The Site Contract limits the Blueprint's content types, taxonomy filters, sort fields and list-item fields. Add the Query Loop blocks to both allowlists with Allow these blocks. The action includes pagination blocks, which are used by default.", TEXT_DOMAIN),
+        __("If your Blueprint uses a Structure Contract, the list must also fit its allowed section or slot. Structured-record Blueprints have no Gutenberg body.", TEXT_DOMAIN),
+        __("Use Stage change in each editor, then Apply modifications. Validate and activate the updated Config Set to use it through MCP.", TEXT_DOMAIN)
+      ]
+    },
     "blueprint-layout": {
       title: __("Layout rules", TEXT_DOMAIN),
       intro: __("Write one observable and enforceable presentation requirement per line. Describe structure and token use, not subjective goals such as make it beautiful.", TEXT_DOMAIN),
@@ -299,6 +314,15 @@ function FieldDocs({ topic }: { topic: DocTopic }) {
         __("Keep exactly one H1 and theme presets only enabled for the safest portable default.", TEXT_DOMAIN),
         __("Shortcodes, inline CSS, and external embeds expand the attack and portability surface and should remain disabled unless required. Custom HTML and active script content remain unsupported invariants.", TEXT_DOMAIN),
         __("Each Blueprint may explicitly replace these defaults for its own content type.", TEXT_DOMAIN)
+      ]
+    },
+    "site-media": {
+      title: __("Media Library access", TEXT_DOMAIN),
+      intro: __("The Site Contract configures one shared Media Library across all Blueprints.", TEXT_DOMAIN),
+      items: [
+        __("Enable governed remote image ingestion and list the exact HTTPS hosts that Composer may fetch from. Select the permitted image types and size limit.", TEXT_DOMAIN),
+        __("Allow Publisher media uploads separately when authenticated Publishers may add publicly addressable Media Library files. This action requires publication authority and an explicit confirmation of publication and usage rights.", TEXT_DOMAIN),
+        __("Blueprint and Structure Contract rules still determine where an image block may appear in a document.", TEXT_DOMAIN)
       ]
     },
     "site-brand": {

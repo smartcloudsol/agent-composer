@@ -118,7 +118,7 @@ final class ExecutionRuntime {
 		$this->mcp_access->register_hooks();
 		RelayCacheRevision::register();
 		if ( defined( 'WPSUITE_MCP_RELAY' ) ) {
-			add_action( 'rest_api_init', array( new \SmartCloud\AgentComposer\Integration\Mcp\RelayAuthorization( $this->mcp_access ), 'register' ) );
+			add_action( 'rest_api_init', array( new \SmartCloud\AgentComposer\Integration\Mcp\RelayAuthorization( $this->mcp_access, $this->drafts ), 'register' ) );
 			add_action( 'wp_abilities_api_init', array( new \SmartCloud\AgentComposer\Integration\Abilities\SiteBuildConfigurationAbilities( $this->mcp_access ), 'register' ), 30 );
 		}
 		$this->synced_patterns->register_frontend_rendering();

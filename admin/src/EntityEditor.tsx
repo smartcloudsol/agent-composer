@@ -26,6 +26,7 @@ import { useEffect, useState } from "react";
 import type { RegisteredLocalizationProviderManifest } from "@smart-cloud/agent-composer-core";
 import type { ConfigEntity, ProviderDiscovery } from "./api";
 import type { DocTopic } from "./DocSidebar";
+import { queryLoopPaginationBlocks, queryLoopPolicy, queryLoopPolicyPath, queryLoopRequiredBlocks } from "./query-loop-policy";
 
 const TEXT_DOMAIN = "smartcloud-agent-composer";
 type Payload = Record<string, unknown>;
@@ -37,12 +38,13 @@ interface EntityEditorProps {
   blocks?: ProviderDiscovery["registered_blocks"];
   postTypes?: ProviderDiscovery["registered_post_types"];
   blueprints?: ConfigEntity[];
+  siteContract?: Payload;
   localizationProviders?: RegisteredLocalizationProviderManifest[];
   onDirtyChange?: (dirty: boolean) => void;
   help?: (topic: DocTopic) => void;
 }
 
-export default function EntityEditor({ selected, immutable, save, blocks = [], postTypes = [], blueprints = [], localizationProviders = [], onDirtyChange, help }: EntityEditorProps) {
+export default function EntityEditor({ selected, immutable, save, blocks = [], postTypes = [], blueprints = [], siteContract, localizationProviders = [], onDirtyChange, help }: EntityEditorProps) {
   const [payload, setPayload] = useState<Payload>(selected.payload);
   const [json, setJson] = useState(JSON.stringify(selected.payload, null, 2));
   const [jsonError, setJsonError] = useState("");
@@ -76,7 +78,7 @@ export default function EntityEditor({ selected, immutable, save, blocks = [], p
       <div><Text fw={700}>{selected.label}</Text><Text size="sm" c="dimmed">{`${entityTypeLabel(selected.type)} · ${__("revision", TEXT_DOMAIN)} ${selected.entity_revision}`}</Text></div>
       <Code>{selected.content_hash}</Code>
     </Group>
-    {selected.type === "blueprint" && <BlueprintFields payload={payload} update={update} immutable={immutable} blocks={blocks} help={help} />}
+    {selected.type === "blueprint" && <BlueprintFields payload={payload} update={update} immutable={immutable} blocks={blocks} postTypes={postTypes} siteContract={siteContract} help={help} />}
     {selected.type === "site-contract" && <SiteContractFields payload={payload} update={update} immutable={immutable} help={help} postTypes={postTypes} blueprints={blueprints} localizationProviders={localizationProviders} />}
     {selected.type === "config-set" && <ConfigSetFields payload={payload} update={update} immutable={immutable} help={help} />}
     {["component", "style-mapping", "provider-policy"].includes(selected.type) &&
@@ -109,7 +111,7 @@ interface FieldsProps {
   help?: (topic: DocTopic) => void;
 }
 
-function BlueprintFields({ payload, update, immutable, blocks, help }: FieldsProps & { blocks: ProviderDiscovery["registered_blocks"] }) {
+function BlueprintFields({ payload, update, immutable, blocks, postTypes, siteContract, help }: FieldsProps & { blocks: ProviderDiscovery["registered_blocks"]; postTypes: ProviderDiscovery["registered_post_types"]; siteContract?: Payload }) {
 	const compositionMode = stringAt(payload, ["composition_mode"]) || "document";
   const templateFile = stringAt(payload, ["target_template", "file"]);
   const templateSlug = stringAt(payload, ["target_template", "slug"]);
@@ -178,6 +180,7 @@ function BlueprintFields({ payload, update, immutable, blocks, help }: FieldsPro
     <TagsInput label={__("Allowed patterns", TEXT_DOMAIN)} description={fieldDescription(compositionMode === "structured-record" ? __("Structured records must leave this empty.", TEXT_DOMAIN) : __("Pattern slugs Composer may use for this page type.", TEXT_DOMAIN), "blueprint-patterns", help)} placeholder="theme-slug/pattern-name" value={stringsAt(payload, ["allowed_patterns"])} onChange={(value) => update(["allowed_patterns"], value)} readOnly={immutable || compositionMode === "structured-record"} clearable />
     <TagsInput label={__("Required pattern sequence", TEXT_DOMAIN)} description={fieldDescription(compositionMode === "structured-record" ? __("Structured records do not have a Gutenberg sequence.", TEXT_DOMAIN) : __("Ordered minimum skeleton; every item must also be allowed.", TEXT_DOMAIN), "blueprint-patterns", help)} placeholder="theme-slug/hero" value={stringsAt(payload, ["required_sequence"])} onChange={(value) => update(["required_sequence"], value)} readOnly={immutable || compositionMode === "structured-record"} clearable />
     <MultiSelect label={__("Allowed blocks", TEXT_DOMAIN)} description={fieldDescription(compositionMode === "structured-record" ? __("Structured records cannot receive body blocks.", TEXT_DOMAIN) : __("Final Gutenberg block allowlist for assembled candidates.", TEXT_DOMAIN), "blueprint-blocks", help)} placeholder={__("Search registered blocks", TEXT_DOMAIN)} value={selectedBlocks} onChange={(value) => update(["allowed_blocks"], value)} data={blockOptions} searchable clearable readOnly={immutable || compositionMode === "structured-record"} nothingFoundMessage={__("No registered block matches this search", TEXT_DOMAIN)} />
+    {compositionMode !== "structured-record" && <QueryLoopFields payload={payload} update={update} immutable={immutable} help={help} postTypes={postTypes} siteContract={siteContract} />}
     <HelpHeading title={__("Safety and structure constraints", TEXT_DOMAIN)} topic="blueprint-safety" help={help} />
     <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
       {constraintFields.map(([key, label]) => <Switch key={key} label={label} checked={booleanAt(payload, ["constraints", key])} onChange={(event) => { if (!immutable) update(["constraints", key], event.currentTarget.checked); }} readOnly={immutable} />)}
@@ -230,7 +233,9 @@ function SiteContractFields({ payload, update, immutable, help, postTypes, bluep
 	<TagsInput label={__("Language mismatch signals", TEXT_DOMAIN)} description={fieldDescription(__("Optional site-authored word signals for a known unwanted language. Composer contains no built-in language or language-pair vocabulary.", TEXT_DOMAIN), "site-language", help)} placeholder="the" value={stringsAt(payload, ["design_policy", "content_language_mismatch_signals"])} onChange={(value) => update(["design_policy", "content_language_mismatch_signals"], value)} readOnly={immutable} clearable />
     <TagsInput label={__("Allowed pattern namespaces", TEXT_DOMAIN)} description={fieldDescription(__("Trusted namespaces from themes, Composer, or approved plugins.", TEXT_DOMAIN), "site-pattern-scope", help)} placeholder="theme-slug" value={stringsAt(payload, ["design_policy", "allowed_pattern_namespaces"])} onChange={(value) => update(["design_policy", "allowed_pattern_namespaces"], value)} readOnly={immutable} clearable />
     <TagsInput label={__("Disallowed blocks", TEXT_DOMAIN)} description={fieldDescription(__("Site-wide denylist; it overrides Blueprint allowlists.", TEXT_DOMAIN), "site-pattern-scope", help)} placeholder="core/shortcode" value={stringsAt(payload, ["design_policy", "disallowed_blocks"])} onChange={(value) => update(["design_policy", "disallowed_blocks"], value)} readOnly={immutable} clearable />
-    <HelpHeading title={__("Governed Media Library ingestion", TEXT_DOMAIN)} topic="site-safety" help={help} />
+    <QueryLoopFields payload={payload} update={update} immutable={immutable} help={help} postTypes={postTypes} siteWide />
+    <HelpHeading title={__("Governed Media Library ingestion", TEXT_DOMAIN)} topic="site-media" help={help} />
+    <Text size="sm" c="dimmed">{__("These settings give eligible users access to the shared Media Library across all Blueprints.", TEXT_DOMAIN)}</Text>
     <Switch label={__("Allow governed remote image ingestion", TEXT_DOMAIN)} description={__("Requires the dedicated Composer ingest capability and accepts only exact HTTPS hosts below.", TEXT_DOMAIN)} checked={booleanAt(payload, ["design_policy", "remote_media_ingest", "enabled"])} onChange={(event) => { if (!immutable) update(["design_policy", "remote_media_ingest", "enabled"], event.currentTarget.checked); }} readOnly={immutable} />
     <Switch label={__("Allow Publisher media uploads", TEXT_DOMAIN)} description={__("Lets authenticated MCP Publishers create immediately public Media Library images from bounded base64 bytes or a safe HTTPS URL. Contributors never receive this tool.", TEXT_DOMAIN)} checked={booleanAt(payload, ["design_policy", "remote_media_ingest", "publisher_upload_enabled"])} onChange={(event) => { if (!immutable) update(["design_policy", "remote_media_ingest", "publisher_upload_enabled"], event.currentTarget.checked); }} readOnly={immutable} />
     <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -247,6 +252,82 @@ function SiteContractFields({ payload, update, immutable, help, postTypes, bluep
     <LongList label={__("Avoid", TEXT_DOMAIN)} description={__("One prohibited claim or writing habit per line.", TEXT_DOMAIN)} placeholder={__("Unsupported guarantees\nInvented statistics\nArtificial urgency", TEXT_DOMAIN)} topic="site-brand" help={help} value={stringsAt(payload, ["design_policy", "brand", "avoid"])} change={(value) => update(["design_policy", "brand", "avoid"], value)} readOnly={immutable} />
     <LongList label={__("Global layout rules", TEXT_DOMAIN)} description={__("Inherited presentation invariants, one per line.", TEXT_DOMAIN)} placeholder={__("Use one Gutenberg content root.\nUse only active-theme preset design values.\nKeep heading levels sequential below the single H1.", TEXT_DOMAIN)} topic="site-layout" help={help} value={stringsAt(payload, ["design_policy", "layout", "rules"])} change={(value) => update(["design_policy", "layout", "rules"], value)} readOnly={immutable} />
   </Stack>;
+}
+
+function QueryLoopFields({ payload, update, immutable, help, postTypes, siteWide = false, siteContract }: FieldsProps & {
+  postTypes: ProviderDiscovery["registered_post_types"];
+  siteWide?: boolean;
+  siteContract?: Payload;
+}) {
+  const path = queryLoopPolicyPath(siteWide);
+  const ownPolicy = queryLoopPolicy(payload, siteWide);
+  const sitePolicy = queryLoopPolicy(siteContract ?? {}, true);
+  const policy = { ...(siteWide ? {} : sitePolicy), ...ownPolicy };
+  const enabled = ownPolicy.enabled === true;
+  const updatePolicy = (key: string, value: unknown) => update([...path, key], value);
+  const allowedTypes = stringsAt(policy, ["allowed_post_types"]);
+  const allowedTaxonomies = stringsAt(policy, ["allowed_taxonomies"]);
+  const templateFields = [
+    { value: "core/post-featured-image", label: __("Featured image", TEXT_DOMAIN) },
+    { value: "core/post-excerpt", label: __("Excerpt", TEXT_DOMAIN) },
+    { value: "core/post-date", label: __("Date", TEXT_DOMAIN) },
+    { value: "core/post-author-name", label: __("Author", TEXT_DOMAIN) }
+  ];
+  const templateBlocks = stringsAt(policy, ["allowed_template_blocks"]);
+  const options = (known: Array<{ value: string; label: string }>, saved: string[]) => [
+    ...known, ...saved.filter((name) => !known.some((option) => option.value === name)).map((name) => ({ value: name, label: name }))
+  ];
+  const availableTypes = postTypes.filter((item) => item.show_in_rest && (siteWide || stringsAt(sitePolicy, ["allowed_post_types"]).includes(item.name)));
+  const taxonomies = new Map(availableTypes.filter((item) => allowedTypes.includes(item.name))
+    .flatMap((item) => item.registered_taxonomies)
+    .filter((item) => siteWide || stringsAt(sitePolicy, ["allowed_taxonomies"]).includes(item.name))
+    .map((item) => [item.name, { value: item.name, label: `${item.label} (${item.name})` }]));
+  const blockPath = siteWide ? ["design_policy", "block_extensions", "allowed_core_blocks"] : ["allowed_blocks"];
+  const existingBlocks = stringsAt(payload, blockPath);
+  const requiredBlocks = [...queryLoopRequiredBlocks, ...templateBlocks, ...queryLoopPaginationBlocks];
+  const missingBlocks = requiredBlocks.filter((name) => !existingBlocks.includes(name));
+
+  return <Card withBorder radius="sm" p="sm"><Stack gap="sm">
+    <HelpHeading title={__("Query Loop", TEXT_DOMAIN)} topic="query-loop" help={help} />
+    <Switch label={siteWide ? __("Allow Composer to build Query Loops", TEXT_DOMAIN) : __("Allow Query Loops in this Blueprint", TEXT_DOMAIN)}
+      description={siteWide ? __("Choose which content may appear in generated lists. Then enable Query Loop on each Blueprint that will contain one.", TEXT_DOMAIN)
+        : __("Enable this on the Blueprint of the page that contains the list. Choose the content types the list may show below.", TEXT_DOMAIN)}
+      checked={enabled} onChange={(event) => { if (!immutable) updatePolicy("enabled", event.currentTarget.checked); }} readOnly={immutable} />
+    {!siteWide && enabled && sitePolicy.enabled !== true && <Alert color="yellow">{__("Enable Query Loop in the Site Contract to use this Blueprint setting.", TEXT_DOMAIN)}</Alert>}
+    {enabled && <>
+      <MultiSelect label={__("Content types to list", TEXT_DOMAIN)}
+        description={__("Select public REST-enabled types with Discover access in the Site Contract.", TEXT_DOMAIN)}
+        data={options(availableTypes.map((item) => ({ value: item.name, label: `${item.label} (${item.name})` })), allowedTypes)}
+        value={allowedTypes} onChange={(value) => updatePolicy("allowed_post_types", value)} searchable clearable readOnly={immutable} />
+      {allowedTypes.length === 0 && <Text size="sm" c="orange.8">{__("Select at least one content type to generate a list.", TEXT_DOMAIN)}</Text>}
+      <MultiSelect label={__("Allowed taxonomy filters", TEXT_DOMAIN)} data={options([...taxonomies.values()], allowedTaxonomies)}
+        value={allowedTaxonomies} onChange={(value) => updatePolicy("allowed_taxonomies", value)} searchable clearable readOnly={immutable} />
+      <MultiSelect label={__("Optional fields in each list item", TEXT_DOMAIN)} description={__("Each item always includes its title.", TEXT_DOMAIN)}
+        data={templateFields} value={templateBlocks.filter((name) => name !== "core/post-title")}
+        onChange={(value) => updatePolicy("allowed_template_blocks", ["core/post-title", ...value])} clearable readOnly={immutable} />
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <MultiSelect label={__("Allowed sort fields", TEXT_DOMAIN)} data={[
+          { value: "date", label: __("Published date", TEXT_DOMAIN) }, { value: "modified", label: __("Modified date", TEXT_DOMAIN) },
+          { value: "title", label: __("Title", TEXT_DOMAIN) }, { value: "menu_order", label: __("Menu order", TEXT_DOMAIN) }
+        ]} value={stringsAt(policy, ["allowed_orderby"]).length ? stringsAt(policy, ["allowed_orderby"]) : ["date"]}
+          onChange={(value) => updatePolicy("allowed_orderby", value.length ? value : ["date"])} readOnly={immutable} />
+        <MultiSelect label={__("Allowed sticky-post modes", TEXT_DOMAIN)} data={[
+          { value: "include", label: __("Include", TEXT_DOMAIN) }, { value: "only", label: __("Only sticky posts", TEXT_DOMAIN) },
+          { value: "exclude", label: __("Exclude", TEXT_DOMAIN) }
+        ]} value={Array.isArray(policy.allowed_sticky_modes) ? stringsAt(policy, ["allowed_sticky_modes"]) : ["include"]}
+          onChange={(value) => updatePolicy("allowed_sticky_modes", value)} readOnly={immutable} />
+        <NumberInput label={__("Maximum items per page", TEXT_DOMAIN)} value={numberAt(policy, ["max_per_page"]) || 12}
+          min={1} max={24} allowDecimal={false} onChange={(value) => { if (typeof value === "number") updatePolicy("max_per_page", value); }} readOnly={immutable} />
+        <NumberInput label={__("Maximum offset", TEXT_DOMAIN)} value={numberAt(policy, ["max_offset"]) === "" ? 100 : numberAt(policy, ["max_offset"])}
+          min={0} max={500} allowDecimal={false} onChange={(value) => { if (typeof value === "number") updatePolicy("max_offset", value); }} readOnly={immutable} />
+      </SimpleGrid>
+      {missingBlocks.length > 0 && <Stack gap="xs">
+        <Text size="sm">{__("Allow the Query Loop blocks for the selected fields and pagination.", TEXT_DOMAIN)}</Text>
+        <Text size="xs" c="dimmed">{[...new Set(missingBlocks)].join(", ")}</Text>
+        {!immutable && <Group><Button size="xs" variant="default" onClick={() => update(blockPath, [...new Set([...existingBlocks, ...missingBlocks])])}>{__("Allow these blocks", TEXT_DOMAIN)}</Button></Group>}
+      </Stack>}
+    </>}
+  </Stack></Card>;
 }
 
 function ContentAccessFields({ payload, update, immutable, postTypes, blueprints }: FieldsProps & { postTypes: ProviderDiscovery["registered_post_types"]; blueprints: ConfigEntity[] }) {

@@ -1,7 +1,7 @@
 {
   "contract": "smartcloud-agent-composer-execution",
   "files": {
-    "Abilities.php": "sha256:2c7ea8d8fd0eae329ad9d3249427b40bd78c01bc689e06f730005508bea35fea",
+    "Abilities.php": "sha256:afd7ff22780198d5a7185824872889c0b38fe285b10c9004c5c144773e6123bb",
     "Ability_Provider_Registry.php": "sha256:fd37d499af3bfb20355735f00b47208eb9b7b0f36e348439fb44b1df551d1354",
     "Admin_Managed_Document_Service.php": "sha256:a904b5a073b5bc85592abff1dd0c4965006c9f3e8fec86e5152b5422460bc4b9",
     "Audit_Logger.php": "sha256:401e07835b31f855d8674075801007c4da6a4c22b906e468270b7cf18478424f",

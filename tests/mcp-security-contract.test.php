@@ -73,6 +73,7 @@ namespace {
 	require_once dirname(__DIR__) . '/src/Integration/Mcp/ComposerMcpServer.php';
 	require_once dirname(__DIR__) . '/src/Security/ActorContext.php';
 	require_once dirname(__DIR__) . '/src/Security/ActorIdentity.php';
+	require_once dirname(__DIR__) . '/src/Security/ConfigurationReview.php';
 	if ( ! defined( 'ABSPATH' ) ) {
 		define( 'ABSPATH', dirname( __DIR__ ) . '/' );
 	}
@@ -501,6 +502,16 @@ namespace {
 	security_assert($settings->identity_configuration()['source'] === 'none', 'Missing trusted bootstrap never falls back to a global external DEV provider.');
 	$backend_profile = array('enabled' => true, 'id' => 'development', 'namespace' => '');
 	security_assert($settings->get()['identity_provider']['manual']['user_pool_id'] === 'eu-central-1_DevManual', 'Switching back restores exact owner manual issuer.');
+	$review_actor = static fn(array $scopes, ?array $grants) => new \SmartCloud\AgentComposer\Security\ActorContext(
+		'fixture', 'issuer', 'subject', '', array(), 'client', $scopes, 'site-builder', 'PROTECTED_REQUIRED', 'cognito', $grants
+	);
+	$review = \SmartCloud\AgentComposer\Security\ConfigurationReview::class;
+	\SmartCloud\AgentComposer\Security\ActorIdentity::set($review_actor(array('composer.site.build'), null));
+	security_assert(!$review::can_request('commerce.propose'), 'Default Site Builder privileges cannot create product approval requests.');
+	\SmartCloud\AgentComposer\Security\ActorIdentity::set($review_actor(array('composer.read'), array('commerce.propose')));
+	security_assert(!$review::can_request('commerce.propose'), 'A proposal operation grant still requires Site Build scope.');
+	\SmartCloud\AgentComposer\Security\ActorIdentity::set($review_actor(array('composer.site.build'), array('commerce.propose')));
+	security_assert($review::can_request('commerce.propose') && !$review::can_request('consent.propose'), 'Each proposal grant covers its own module.');
 
 	echo "mcp-security-contract: ok\n";
 }

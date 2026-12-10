@@ -125,7 +125,7 @@ final class McpSecuritySettings {
 			if ( ! is_string( $label ) || '' === trim( $label ) ) { continue; }
 			$profiles[ $id ] = array(
 				'label' => substr( sanitize_text_field( $label ), 0, 120 ),
-				'permissions' => array_values( array_intersect( array_keys( self::PERMISSIONS ), $this->string_list( $profile['permissions'] ?? array(), 32, 80 ) ) ),
+				'permissions' => array_values( array_intersect( array_keys( self::PERMISSIONS ), $this->string_list( $profile['permissions'] ?? array(), count( self::PERMISSIONS ), 80 ) ) ),
 			);
 		}
 		$roles = array_merge( self::ROLES, array_keys( $profiles ) );

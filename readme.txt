@@ -4,7 +4,7 @@ Tags: agents, gutenberg, automation, workflow, abilities
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.5.24
+Stable tag: 1.5.26
 License: MIT
 License URI: https://mit-license.org/
 
@@ -155,6 +155,15 @@ https://www.npmjs.com/package/@smart-cloud/agent-composer-core
 The distributed JavaScript and CSS are built from public `admin/src`, `blocks/src`, and `core` sources. PHP owns registration, authorization, persistence, audit, portability, and execution. The release assembler adds the shared Hub runtime, verifies the package, normalizes timestamps, and records SHA-256 checksums.
 
 == Changelog ==
+
+= 1.5.26 =
+* Add Query Loop controls and contextual help to the Site Contract and Blueprint editors.
+* Let authorized Admin MCP clients sync an exact saved Flow form draft through a compatible Flow backend.
+
+= 1.5.25 =
+* Report active WP Suite plugin versions in MCP runtime discovery.
+* Support WordPress administrator review of exact configuration proposals from enabled WP Suite plugins. Proposal permissions are assigned explicitly to custom roles.
+* Update the bundled WP Suite Hub to 2.7.20.
 
 = 1.5.24 =
 * Update the shared WP Suite Hub with category controls for the Public Flow catalog.
@@ -433,6 +442,12 @@ The distributed JavaScript and CSS are built from public `admin/src`, `blocks/sr
 * Fixed guided rule-list editing so spaces and new lines remain available while typing, and added pointer feedback to enabled switches.
 
 == Upgrade Notice ==
+
+= 1.5.26 =
+Look for Query Loop controls in the Site Contract and Blueprint editors. Flow draft sync requires Flow 1.4.21 and the Flow broker from Cloud Deployment 1.1.43.
+
+= 1.5.25 =
+Update alongside your WP Suite plugins. To let an MCP client request configuration changes, grant the relevant proposal permissions to its custom role. A WordPress administrator reviews each proposed change.
 
 = 1.5.10 =
 Updates the shared WP Suite Hub for more reliable passkey MFA status and preserves existing authenticator preferences.

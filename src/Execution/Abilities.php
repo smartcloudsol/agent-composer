@@ -799,6 +799,36 @@ final class Abilities {
 		return $this->execute( 'get-design-context', $input, fn() => Design_Context_Response::project( $this->config->get_theme_context(), $input ) );
 	}
 
+	private function active_product_versions(): array {
+		$products = array(
+			'agent-composer' => 'smartcloud-agent-composer',
+			'answers' => 'smartcloud-ai-kit',
+			'commerce' => 'smartcloud-commerce',
+			'gatey' => 'gatey',
+			'flow' => 'smartcloud-flow',
+			'static-publisher' => 'smartcloud-static-publisher',
+			'consent' => 'smartcloud-consent',
+			'content-relations' => 'smartcloud-content-relations',
+		);
+		$active = (array) get_option( 'active_plugins', array() );
+		if ( is_multisite() ) {
+			$active = array_merge( $active, array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) );
+		}
+		$modules = array_flip( $products );
+		$versions = array();
+		foreach ( $active as $file ) {
+			if ( ! is_string( $file ) || ! preg_match( '#^(?:[a-zA-Z0-9_-]+/)?([a-z0-9-]+)\.php$#D', $file, $matches ) ||
+				! isset( $modules[ $matches[1] ] ) || ! is_readable( WP_PLUGIN_DIR . '/' . $file ) ) {
+				continue;
+			}
+			$header = get_file_data( WP_PLUGIN_DIR . '/' . $file, array( 'version' => 'Version', 'text_domain' => 'Text Domain' ) );
+			if ( $header['version'] !== '' && $header['text_domain'] === $matches[1] ) {
+				$versions[ $modules[ $matches[1] ] ] = $header['version'];
+			}
+		}
+		return $versions;
+	}
+
 	public function get_runtime_capabilities( array $input = array() ): array|\WP_Error {
 		return $this->execute(
 			'get-runtime-capabilities',
@@ -930,6 +960,7 @@ final class Abilities {
 						'transport_optional' => true,
 					),
 					'component_providers'     => $providers,
+					'active_product_versions' => $this->active_product_versions(),
 					'component_provider_count' => count( $providers ),
 					'localization_providers' => $localization_providers,
 					'localization_provider_count' => count( $localization_providers ),

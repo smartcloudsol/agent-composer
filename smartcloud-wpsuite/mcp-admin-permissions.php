@@ -7,19 +7,21 @@ final class McpAdminPermissions {
 	public const ROLES  = array( 'reader', 'contributor', 'publisher', 'site-builder' );
 	public const RESOURCE_SCOPE_NAMES = array( 'read', 'draft', 'propose', 'publish.request', 'site.build' );
 	public const UNKNOWN_CLIENT_POLICIES = array( 'deny', 'reader', 'human-role' );
+	public const CONFIGURATION_PROPOSAL_PERMISSIONS = array( 'commerce.propose', 'consent.propose', 'content-relations.propose', 'ai-kit.presentation.propose', 'gatey.api.propose', 'flow.activation.propose' );
 	// Operation grants reuse the deployed OAuth scopes as an independent boundary.
 	public const PERMISSIONS = array(
 		'content.read' => 'read', 'content.draft' => 'draft', 'content.propose' => 'propose', 'content.publish' => 'publish.request',
 		'composer.config.read' => 'site.build', 'composer.config.write' => 'site.build',
-		'flow.read' => 'read', 'flow.write' => 'site.build', 'flow.execution.read' => 'site.build',
+		'flow.read' => 'read', 'flow.write' => 'site.build', 'flow.execution.read' => 'site.build', 'flow.activation.propose' => 'site.build',
 		'ai-kit.knowledge.read' => 'site.build', 'ai-kit.knowledge.write' => 'site.build', 'ai-kit.knowledge.sync' => 'site.build',
 		'ai-kit.knowledge.test' => 'site.build',
 		'ai-kit.prompts.read' => 'site.build', 'ai-kit.prompts.write' => 'site.build',
-		'ai-kit.presentation.read' => 'site.build',
+		'ai-kit.presentation.read' => 'site.build', 'ai-kit.presentation.propose' => 'site.build',
 		'static-publisher.read' => 'read', 'static-publisher.write' => 'site.build', 'static-publisher.publish' => 'site.build',
-		'gatey.read' => 'site.build', 'gatey.write' => 'site.build',
+		'gatey.read' => 'site.build', 'gatey.write' => 'site.build', 'gatey.api.propose' => 'site.build',
 		'commerce.read' => 'site.build',
 		'consent.read' => 'site.build', 'content-relations.read' => 'site.build',
+		'commerce.propose' => 'site.build', 'consent.propose' => 'site.build', 'content-relations.propose' => 'site.build',
 		'host.read' => 'site.build', 'host.restart' => 'site.build', 'plugins.install' => 'site.build', 'theme.install' => 'site.build',
 		'theme.export' => 'site.build', 'theme.candidate' => 'site.build', 'theme.apply' => 'site.build',
 	);
@@ -31,7 +33,8 @@ final class McpAdminPermissions {
 		if ( 'reader' !== $role ) { array_push( $grants, 'content.draft', 'content.propose' ); }
 		if ( in_array( $role, array( 'publisher', 'site-builder' ), true ) ) { array_push( $grants, 'content.publish', 'static-publisher.publish' ); }
 		if ( 'site-builder' === $role ) {
-			$grants = array_merge( $grants, array_keys( array_filter( self::PERMISSIONS, static fn( string $scope, string $permission ): bool => 'site.build' === $scope && 'theme.apply' !== $permission, ARRAY_FILTER_USE_BOTH ) ) );
+			$explicit = array_merge( array( 'theme.apply' ), self::CONFIGURATION_PROPOSAL_PERMISSIONS );
+			$grants = array_merge( $grants, array_keys( array_filter( self::PERMISSIONS, static fn( string $scope, string $permission ): bool => 'site.build' === $scope && ! in_array( $permission, $explicit, true ), ARRAY_FILTER_USE_BOTH ) ) );
 		}
 		return array_values( array_unique( $grants ) );
 	}
