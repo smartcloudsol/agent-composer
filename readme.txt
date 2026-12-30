@@ -4,7 +4,7 @@ Tags: agents, gutenberg, automation, workflow, abilities
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.5.27
+Stable tag: 1.5.28
 License: MIT
 License URI: https://mit-license.org/
 
@@ -155,6 +155,10 @@ https://www.npmjs.com/package/@smart-cloud/agent-composer-core
 The distributed JavaScript and CSS are built from public `admin/src`, `blocks/src`, and `core` sources. PHP owns registration, authorization, persistence, audit, portability, and execution. The release assembler adds the shared Hub runtime, verifies the package, normalizes timestamps, and records SHA-256 checksums.
 
 == Changelog ==
+
+= 1.5.28 =
+* Recognize approved Group layouts and explicitly compatible revisions of synced patterns when validating a page.
+* Update the shared sign-in components in WP Suite Hub 2.7.22.
 
 = 1.5.27 =
 * WP Suite Hub 2.7.21 checks the current workspace before opening subscription plans. If billing details cannot be loaded, you can retry safely without starting a second customer record.

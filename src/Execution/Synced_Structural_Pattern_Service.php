@@ -73,6 +73,7 @@ final class Synced_Structural_Pattern_Service {
 		if ( ! is_array( $definition ) ) {
 			throw new Execution_Exception( 'synced_pattern_contract_missing', 'The Blueprint enables a synced pattern without a Site Contract definition.' );
 		}
+		$definition['compatible_revision'] = $blueprint['compatible_pattern_revisions'][ $pattern ] ?? null;
 		return $definition;
 	}
 
@@ -493,6 +494,16 @@ final class Synced_Structural_Pattern_Service {
 		$composer = is_array( $metadata['wpsuiteAgentComposer'] ?? null ) ? $metadata['wpsuiteAgentComposer'] : array();
 		if ( $pattern !== strtolower( trim( (string) ( $composer['patternName'] ?? '' ) ) ) ) {
 			throw new Execution_Exception( 'synced_pattern_name_mismatch', 'A managed synced pattern reference has stale pattern identity metadata.' );
+		}
+		// Accept just the reviewed source/target pair. resolve() has already verified the live wp_block.
+		$pair = $definition['compatible_revision'] ?? null;
+		if ( is_array( $pair ) && is_int( $pair['from_version'] ?? null ) && $pair['from_version'] > 0
+			&& $pair['from_version'] < $definition['version'] && $pair['from_version'] === ( $composer['patternVersion'] ?? null )
+			&& is_string( $composer['patternHash'] ?? null ) && preg_match( '/^[a-f0-9]{64}$/D', $composer['patternHash'] )
+			&& ( $pair['from_hash'] ?? null ) === 'sha256:' . $composer['patternHash']
+			&& ( $pair['to_hash'] ?? null ) === 'sha256:' . $resolved['hash']
+			&& $pair['to_hash'] === ( $definition['content_hash'] ?? null ) ) {
+			return;
 		}
 		if ( (int) ( $composer['patternVersion'] ?? 0 ) !== (int) ( $definition['version'] ?? 0 ) ) {
 			throw new Execution_Exception( 'synced_pattern_version_mismatch', 'A managed synced pattern reference was created for a different pattern contract version.' );

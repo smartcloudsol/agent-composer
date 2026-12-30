@@ -831,6 +831,31 @@ final class ConfigSetValidator {
 		foreach ( $blueprints as $blueprint ) {
 			$payload = is_array( $blueprint['payload'] ?? null ) ? $blueprint['payload'] : array();
 			$allowed = (array) ( $payload['allowed_patterns'] ?? array() );
+			$rule = $payload['unmarked_group_pattern'] ?? null;
+			if ( null !== $rule && ( ! is_array( $rule ) || array_diff( array_keys( $rule ), array( 'pattern', 'class', 'children' ) )
+				|| ! is_string( $rule['pattern'] ?? null ) || ! in_array( $rule['pattern'], $allowed, true )
+				|| array( $rule['pattern'] ) !== ( $payload['required_sequence'] ?? null )
+				|| ! is_string( $rule['class'] ?? null ) || ! preg_match( '/^[a-z][a-z0-9_-]{0,80}$/D', $rule['class'] )
+				|| ! is_array( $rule['children'] ?? null ) || ! array_is_list( $rule['children'] ) || count( $rule['children'] ) > 100
+				|| array( 'h1', 'p' ) !== array_slice( $rule['children'], 0, 2 )
+				|| array_filter( array_slice( $rule['children'], 2 ), static fn( $item ) => ! in_array( $item, array( 'h2', 'h3', 'h4', 'h5', 'h6', 'p' ), true ) ) ) ) {
+				$errors[] = $this->issue( 'blueprint-unmarked-group-invalid', 'An unmarked document needs one required pattern, a group class and an exact heading and paragraph sequence.', $blueprint['key'] );
+			}
+			$pairs = $payload['compatible_pattern_revisions'] ?? array();
+			if ( ! is_array( $pairs ) || count( $pairs ) > 20 ) {
+				$errors[] = $this->issue( 'blueprint-compatible-revisions-invalid', 'Compatible revisions must be a bounded map.', $blueprint['key'] );
+				$pairs = array();
+			}
+			foreach ( $pairs as $pattern => $pair ) {
+				if ( ! is_array( $pair ) || array_diff( array_keys( $pair ), array( 'from_version', 'from_hash', 'to_hash' ) )
+					|| ! in_array( $pattern, (array) ( $payload['synced_patterns'] ?? array() ), true )
+					|| ! is_int( $pair['from_version'] ?? null ) || $pair['from_version'] < 1 || $pair['from_version'] >= ( $registry[ $pattern ]['version'] ?? 0 )
+					|| ! is_string( $pair['from_hash'] ?? null ) || ! preg_match( '/^sha256:[a-f0-9]{64}$/D', $pair['from_hash'] )
+					|| ! is_string( $pair['to_hash'] ?? null ) || ! preg_match( '/^sha256:[a-f0-9]{64}$/D', $pair['to_hash'] )
+					|| $pair['to_hash'] !== ( $registry[ $pattern ]['content_hash'] ?? null ) ) {
+					$errors[] = $this->issue( 'blueprint-compatible-revision-invalid', 'An earlier reference must be bound to the exact current synced pattern.', $blueprint['key'] . ':' . $pattern );
+				}
+			}
 			foreach ( (array) ( $payload['synced_patterns'] ?? array() ) as $pattern ) {
 				if ( ! isset( $registry[ $pattern ] ) || ! in_array( $pattern, $allowed, true ) ) {
 					$errors[] = $this->issue( 'blueprint-synced-pattern-invalid', 'A Blueprint synced pattern must be both allowed and declared by the Site Contract.', (string) $blueprint['key'] . ':synced_patterns' );

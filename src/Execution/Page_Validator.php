@@ -114,6 +114,9 @@ final class Page_Validator {
 		}
 
 		$sequence = $this->extract_sequence( $content );
+		if ( empty( $sequence ) && isset( $blueprint['unmarked_group_pattern'] ) ) {
+			$sequence = $this->match_unmarked_group( $raw_blocks, $blueprint['unmarked_group_pattern'] );
+		}
 		foreach ( $sequence as $pattern ) {
 			if ( ! in_array( $pattern, $blueprint['allowed_patterns'], true ) ) {
 				$errors[] = $this->issue( 'pattern_not_allowed', 'Content contains an unapproved pattern marker.', array( 'pattern' => $pattern ) );
@@ -275,6 +278,26 @@ final class Page_Validator {
 			}
 		}
 		return true;
+	}
+
+	/** Recognise a single, explicitly described native document without changing its block attributes. */
+	private function match_unmarked_group( array $blocks, mixed $rule ): array {
+		if ( ! is_array( $rule ) || ! is_string( $rule['pattern'] ?? null ) || empty( $rule['class'] ) || empty( $rule['children'] ) ) {
+			return array();
+		}
+		$roots = array_values( array_filter( $blocks, static fn( $b ) => isset( $b['blockName'] ) || '' !== trim( (string) ( $b['innerHTML'] ?? '' ) ) ) );
+		if ( 1 !== count( $roots ) || 'core/group' !== $roots[0]['blockName']
+			|| ( $roots[0]['attrs']['className'] ?? '' ) !== $rule['class'] || isset( $roots[0]['attrs']['metadata'] ) ) {
+			return array();
+		}
+		$shape = array();
+		foreach ( $roots[0]['innerBlocks'] as $child ) {
+			if ( ! empty( $child['innerBlocks'] ) || ! in_array( $child['blockName'], array( 'core/heading', 'core/paragraph' ), true ) ) {
+				return array();
+			}
+			$shape[] = 'core/heading' === $child['blockName'] ? 'h' . ( $child['attrs']['level'] ?? 2 ) : 'p';
+		}
+		return $shape === $rule['children'] ? array( $rule['pattern'] ) : array();
 	}
 
 	private function extract_sequence( string $content ): array {
